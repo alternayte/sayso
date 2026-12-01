@@ -372,3 +372,30 @@ func TestSCN_FND_009_LedgerCarriesReplies(t *testing.T) {
 		t.Fatalf("round 2 ledger %+v", l)
 	}
 }
+
+// SCN-FND-010: an open finding that a round does not check keeps its status,
+// and the summary and the round say so (issue #28).
+func TestSCN_FND_010_UncheckedFindingIsNamed(t *testing.T) {
+	s := &scripted{}
+	e := start(t, s.script, nil)
+	s.set(withFindings(rounding(3)))
+	pr := e.openWith(t, splitFile("func Split() {}", "// a", "// b", "// c"))
+	waitFor(t, 60*time.Second, "round 1", func() bool { return e.rounds(t, "acme/payments", pr.Number, "done") == 1 })
+
+	s.set(lookGood())
+	e.push(t, pr.Number, splitFile("func Split() { add() }", "// a", "// b", "// c"))
+	waitFor(t, 60*time.Second, "round 2", func() bool { return e.rounds(t, "acme/payments", pr.Number, "done") == 2 })
+	if n := e.Count(t, `SELECT count(*) FROM findings WHERE seq = 1 AND status = 'open'`); n != 1 {
+		t.Fatal("the unchecked finding changed its status")
+	}
+	if n := e.Count(t, `SELECT count(*) FROM rounds WHERE jsonb_array_length(ledger_outcome->'Unchecked') = 1`); n != 1 {
+		t.Fatalf("rounds with an unchecked finding: %d", n)
+	}
+	var named bool
+	for _, b := range e.botIssueComments(pr.Number) {
+		named = named || strings.Contains(b, "The agent did not check S-1 in this round. It keeps its status.")
+	}
+	if !named {
+		t.Fatalf("summary does not name S-1: %q", e.botIssueComments(pr.Number))
+	}
+}

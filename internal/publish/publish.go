@@ -220,6 +220,11 @@ func (p *Publisher) summaryOf(ctx context.Context, tx pgx.Tx, r *round, ledger [
 		for _, x := range r.Outcome.Reopened {
 			s.Reopened = append(s.Reopened, byID[x.FindingID])
 		}
+		for _, id := range r.Outcome.Unchecked {
+			if f := byID[id]; f.Status == findings.StatusOpen {
+				s.Unchecked = append(s.Unchecked, f)
+			}
+		}
 	}
 	rows, err := tx.Query(ctx, `SELECT DISTINCT f.id FROM finding_events e JOIN findings f ON f.id = e.finding_id
 		WHERE f.review_id = $1 AND e.type IN ('dismissed', 'conceded') AND e.at > coalesce((SELECT max(finished_at) FROM rounds WHERE review_id = $1 AND status = 'done' AND id <> $2), '-infinity')`,

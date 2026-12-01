@@ -361,6 +361,9 @@ async function stages(
     )}`,
   });
 
+  const openIds = spec.ledger
+    .filter((l) => l.status === "open")
+    .map((l) => l.id);
   const runOne = async (
     stage: Stage,
     prompt: string,
@@ -419,7 +422,8 @@ async function stages(
       contextFiles,
       maxToolCalls: spec.limits.max_tool_calls_per_stage || 200,
       outputTools: saysoToolNames[stage],
-      missing: () => missingOutput(stage, collector, candidates, fix?.ids),
+      missing: () =>
+        missingOutput(stage, collector, candidates, fix?.ids, openIds),
       toolNames: [
         ...builtinTools(spec.execution),
         ...saysoToolNames[stage],

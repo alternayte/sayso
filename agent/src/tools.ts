@@ -430,16 +430,29 @@ export function applyPatch(
   }
 }
 
-/** required lists the tool calls a stage must make before it ends (§8.6). */
+/**
+ * missingOutput lists the tool calls a stage must make before it ends (§8.6).
+ * openIds are the open findings of the ledger: the reminder asks for their
+ * update_finding calls, but a round without them still completes (issue #28).
+ */
 export function missingOutput(
   stage: Stage,
   c: Collector,
   candidates: Finding[],
   fixIds: string[] = [],
+  openIds: string[] = [],
 ): string | undefined {
   switch (stage) {
-    case "review":
-      return c.assessment ? undefined : "set_assessment was not called";
+    case "review": {
+      const parts: string[] = [];
+      if (!c.assessment) parts.push("set_assessment was not called");
+      const unchecked = openIds.filter(
+        (id) => !c.updates.some((u) => u.finding_id === id),
+      );
+      if (unchecked.length)
+        parts.push(`update_finding is missing for ${unchecked.join(", ")}`);
+      return parts.length ? parts.join("; ") : undefined;
+    }
     case "challenge": {
       const missing = candidates
         .filter((x) => !c.challenge.has(x.candidate_id))

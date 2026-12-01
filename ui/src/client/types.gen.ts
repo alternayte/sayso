@@ -785,6 +785,10 @@ export type RoundBody = {
     steering_review?: SteeringNote;
     temporal_url?: string;
     trigger: string;
+    /**
+     * Open findings that the round did not check; they keep their status
+     */
+    unchecked?: Array<string>;
     verdict?: string;
 };
 
