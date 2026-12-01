@@ -232,6 +232,7 @@ function Round() {
             </div>
             {q.data.reason ? <Reason reason={q.data.reason} /> : null}
             {q.data.mode === "shadow" ? <Alert>{t("round.shadow")}</Alert> : null}
+            {q.data.unchecked?.length ? <Alert>{t("round.unchecked", { ids: q.data.unchecked.join(", ") })}</Alert> : null}
           </Card>
           {q.data.assessment ? (
             <Card className="grid gap-3 p-4">

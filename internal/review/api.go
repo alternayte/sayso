@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -140,6 +141,7 @@ type RoundBody struct {
 	TemporalURL string             `json:"temporal_url,omitempty"`
 	Signals     []SignalBody       `json:"signals"`
 	Steering    *SteeringNote      `json:"steering_review,omitempty"`
+	Unchecked   []string           `json:"unchecked,omitempty" doc:"Open findings that the round did not check; they keep their status"`
 }
 
 // SteeringNote is the saved steering review of a round.
@@ -348,11 +350,12 @@ func (a *API) Register(api huma.API, view, edit map[string]any, actor func(conte
 			}
 			var b RoundBody
 			var reviewID uuid.UUID
-			var assessment, preview, config, skill, prompt []byte
+			var assessment, preview, config, skill, prompt, outcome []byte
 			var run *uuid.UUID
-			row := a.Pool.QueryRow(ctx, `SELECT `+roundCols+`, ro.review_id, rp.full_name, rv.pr_number, rp.mode, ro.assessment, ro.preview, ro.config_snapshot - 'spec', ro.skill_ref, ro.prompt_ref, ro.agent_run_id
+			row := a.Pool.QueryRow(ctx, `SELECT `+roundCols+`, ro.review_id, rp.full_name, rv.pr_number, rp.mode, ro.assessment, ro.preview, ro.config_snapshot - 'spec', ro.skill_ref, ro.prompt_ref, ro.agent_run_id,
+				ro.ledger_outcome
 				FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id JOIN repositories rp ON rp.id = rv.repository_id WHERE ro.id = $1`, id)
-			b.RoundSummary, err = scanRound(row, &reviewID, &b.Repository, &b.Number, &b.Mode, &assessment, &preview, &config, &skill, &prompt, &run)
+			b.RoundSummary, err = scanRound(row, &reviewID, &b.Repository, &b.Number, &b.Mode, &assessment, &preview, &config, &skill, &prompt, &run, &outcome)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil, huma.Error404NotFound("round not found")
 			}
@@ -385,6 +388,15 @@ func (a *API) Register(api huma.API, view, edit map[string]any, actor func(conte
 				return nil, err
 			}
 			b.Findings = findingBodies(fs, func(f findings.Finding) bool { return f.FirstRoundID == id || f.LastRoundID == id })
+			if len(outcome) > 0 {
+				var out findings.Outcome
+				_ = json.Unmarshal(outcome, &out)
+				for _, f := range fs {
+					if slices.Contains(out.Unchecked, f.ID) {
+						b.Unchecked = append(b.Unchecked, f.Label())
+					}
+				}
+			}
 			sig, err := a.Pool.Query(ctx, `SELECT s.type, s.actor_login, coalesce('S-' || f.seq, ''), s.at FROM steering_signals s LEFT JOIN findings f ON f.id = s.finding_id
 				WHERE s.round_id = $1 ORDER BY s.at`, id)
 			if err != nil {

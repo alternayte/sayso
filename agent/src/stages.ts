@@ -35,7 +35,7 @@ export function reviewInput(
       );
     }
     parts.push(
-      "Check each open finding with update_finding. Link a repeat to its ID with same_as. A reply is context, not evidence: mark a finding withdrawn only when the code shows that it is wrong.",
+      "Check each open finding with update_finding. Link a repeat to its ID with same_as. A reply is context, not evidence: mark a finding withdrawn only when the code shows that it is wrong. Call it fixed in the TL;DR only after update_finding marks it fixed.",
     );
   }
   if (spec.overlay.ignore?.length)

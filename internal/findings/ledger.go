@@ -127,7 +127,10 @@ type Outcome struct {
 	// Withdrawn and Suppressed are for the summary.
 	Withdrawn  []uuid.UUID
 	Suppressed []uuid.UUID
-	Verdict    string
+	// Unchecked are open findings that the round neither updated nor
+	// repeated. They keep their status (issue #28).
+	Unchecked []uuid.UUID `json:",omitempty"`
+	Verdict   string
 }
 
 const agent = "agent"
@@ -153,12 +156,21 @@ func Reconcile(ctx context.Context, tx pgx.Tx, in Input) (Outcome, error) {
 		maxSeq = max(maxSeq, f.Seq)
 	}
 
+	checked := map[uuid.UUID]bool{}
+	wasOpen := []uuid.UUID{}
+	for _, f := range ledger {
+		if f.Status == StatusOpen {
+			wasOpen = append(wasOpen, f.ID)
+		}
+	}
+
 	// Ledger updates of findings that were open.
 	for _, u := range in.Result.LedgerUpdates {
 		f := bySeq[u.FindingID]
 		if f == nil || f.Status != StatusOpen {
 			continue
 		}
+		checked[f.ID] = true
 		switch u.Status {
 		case "still_open":
 			if u.Path != "" {
@@ -242,6 +254,7 @@ func Reconcile(ctx context.Context, tx pgx.Tx, in Input) (Outcome, error) {
 		switch target.Status {
 		case StatusOpen:
 			// A repeat of an open finding updates it; no new comment.
+			checked[target.ID] = true
 			target.Path, target.StartLine, target.EndLine = NormalizePath(c.Path), c.StartLine, c.EndLine
 			target.Severity, target.Blocking, target.PreExisting = c.Severity, blocking, c.PreExisting
 			ev, _ := json.Marshal(c.Evidence)
@@ -295,6 +308,11 @@ func Reconcile(ctx context.Context, tx pgx.Tx, in Input) (Outcome, error) {
 		}
 	}
 
+	for _, id := range wasOpen {
+		if !checked[id] {
+			out.Unchecked = append(out.Unchecked, id)
+		}
+	}
 	var open []Finding
 	for _, f := range ledger {
 		if f.Status == StatusOpen {

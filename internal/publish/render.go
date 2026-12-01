@@ -96,6 +96,8 @@ type Summary struct {
 	Profiles  map[string]string
 	// ToolLimitStages are the stages that reached the tool-call limit.
 	ToolLimitStages []string
+	// Unchecked are open findings that the round did not check.
+	Unchecked []findings.Finding
 }
 
 var verdictText = map[string]string{
@@ -155,6 +157,9 @@ func RenderSummary(s Summary) string {
 		b.WriteString("\n\n")
 		b.WriteString("**TL;DR:** " + Safe(s.Assessment.TLDR) + "\n\n")
 		if line := toolLimitLine(s.ToolLimitStages); line != "" {
+			b.WriteString(line + "\n\n")
+		}
+		if line := UncheckedLine(s.Unchecked); line != "" {
 			b.WriteString(line + "\n\n")
 		}
 		if len(s.Assessment.WhereToLook) > 0 {
@@ -321,6 +326,21 @@ func toolLimitLine(stages []string) string {
 		noun = "stages"
 	}
 	return fmt.Sprintf("The agent reached the tool-call limit in the %s %s. The review can be incomplete.", strings.Join(stages, " and "), noun)
+}
+
+// UncheckedLine names the open findings that the round did not check (issue #28).
+func UncheckedLine(fs []findings.Finding) string {
+	if len(fs) == 0 {
+		return ""
+	}
+	ids := make([]string, len(fs))
+	for i, f := range fs {
+		ids[i] = f.Label()
+	}
+	if len(ids) == 1 {
+		return fmt.Sprintf("The agent did not check %s in this round. It keeps its status.", ids[0])
+	}
+	return fmt.Sprintf("The agent did not check %s in this round. They keep their status.", strings.Join(ids, ", "))
 }
 
 func RenderCheck(mode, status, verdict, reason string, a *runner.Assessment, limited []string, open []findings.Finding) Check {

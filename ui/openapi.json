@@ -2705,6 +2705,13 @@
           "trigger": {
             "type": "string"
           },
+          "unchecked": {
+            "description": "Open findings that the round did not check; they keep their status",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "verdict": {
             "type": "string"
           }
