@@ -147,3 +147,22 @@ func TestSCN_CFG_002_ProviderKeyNeverReturned(t *testing.T) {
 		t.Fatal("the provider list holds the key")
 	}
 }
+
+// SCN-MOD-010: the model list adds the models of the provider to the typed
+// models, for each API type with a models endpoint.
+func TestSCN_MOD_010_UpstreamModels(t *testing.T) {
+	e := newEnv(t)
+	for _, c := range []struct{ name, api, auth string }{
+		{"list-openai", models.OpenAICompletions, models.AuthBearer},
+		{"list-anthropic", models.AnthropicMessages, models.AuthXAPIKey},
+	} {
+		e.provider(t, models.ProviderInput{Name: c.name, APIType: c.api, AuthStyle: c.auth, Key: key("sk-list-0001"), Models: []string{"typed-only"}})
+		var got []string
+		if code := apptest.JSON(t, e.admin, http.MethodGet, e.Base+"/api/v1/providers/"+c.name+"/models", nil, &got); code != http.StatusOK {
+			t.Fatalf("%s: %d", c.name, code)
+		}
+		if !slices.Contains(got, "typed-only") || !slices.Contains(got, "fake-large") {
+			t.Fatalf("%s models %v", c.name, got)
+		}
+	}
+}

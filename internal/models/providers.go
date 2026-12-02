@@ -98,6 +98,17 @@ var clientPrefix = map[string]string{
 	"anthropic-messages": "v1/",
 }
 
+// ModelsURL is the GET models endpoint of an OpenAI or Anthropic provider.
+// Only the server calls it, to list models; the proxy never forwards it.
+// Anthropic pages the list at 20 by default.
+func (c Config) ModelsURL() string {
+	u := strings.TrimRight(c.BaseURL, "/") + "/models"
+	if c.APIType == AnthropicMessages {
+		u += "?limit=1000"
+	}
+	return u
+}
+
 // ErrPath means a request path that is not an inference call.
 var ErrPath = errors.New("the path is not an inference call of the provider API")
 
