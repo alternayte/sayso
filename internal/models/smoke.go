@@ -230,7 +230,7 @@ func (s *smoker) text(ctx context.Context, prompt string, wantJSON bool) (string
 		}
 		return responsesText(out), nil
 	case AnthropicMessages:
-		out, err := s.post(ctx, "messages", map[string]any{"model": s.model, "max_tokens": 256, "messages": []any{map[string]any{"role": "user", "content": prompt}}})
+		out, err := s.post(ctx, "v1/messages", map[string]any{"model": s.model, "max_tokens": 256, "messages": []any{map[string]any{"role": "user", "content": prompt}}})
 		if err != nil {
 			return "", err
 		}
@@ -332,7 +332,7 @@ func (s *smoker) tools(ctx context.Context) (string, error) {
 	case AnthropicMessages:
 		tools := []any{map[string]any{"name": weatherTool, "description": "Weather of a city", "input_schema": weatherSchema}}
 		msgs := []any{map[string]any{"role": "user", "content": toolPrompt}}
-		out, err := s.post(ctx, "messages", map[string]any{"model": s.model, "max_tokens": 256, "messages": msgs, "tools": tools})
+		out, err := s.post(ctx, "v1/messages", map[string]any{"model": s.model, "max_tokens": 256, "messages": msgs, "tools": tools})
 		if err != nil {
 			return "", err
 		}
@@ -348,7 +348,7 @@ func (s *smoker) tools(ctx context.Context) (string, error) {
 		}
 		msgs = append(msgs, map[string]any{"role": "assistant", "content": parts},
 			map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": str(dig(use, "id")), "content": toolResult}}})
-		out, err = s.post(ctx, "messages", map[string]any{"model": s.model, "max_tokens": 256, "messages": msgs, "tools": tools})
+		out, err = s.post(ctx, "v1/messages", map[string]any{"model": s.model, "max_tokens": 256, "messages": msgs, "tools": tools})
 		if err != nil {
 			return "", err
 		}

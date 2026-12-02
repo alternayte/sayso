@@ -89,21 +89,34 @@ var inference = map[string]*regexp.Regexp{
 	"google-generative-ai": regexp.MustCompile(`^models/[A-Za-z0-9._-]+:(generateContent|streamGenerateContent)$`),
 }
 
+// clientPrefix is the version segment that the SDK of the agent puts before
+// the inference path. The Anthropic SDK always posts to <base>/v1/messages,
+// while a provider base URL ends with the version, as in
+// https://api.anthropic.com/v1. The proxy drops the prefix, so the upstream
+// gets <base>/messages (issue #30).
+var clientPrefix = map[string]string{
+	"anthropic-messages": "v1/",
+}
+
 // ErrPath means a request path that is not an inference call.
 var ErrPath = errors.New("the path is not an inference call of the provider API")
 
 // Endpoint joins the base URL and an inference path with a query. The
 // path must be the inference call of the API type, with no dot segment and
-// no encoded slash, so the key reaches no other endpoint of the host.
+// no encoded slash, so the key reaches no other endpoint of the host. The
+// path may start with the client prefix of the API type.
 func (c Config) Endpoint(path, rawQuery string) (string, error) {
 	p := strings.Trim(path, "/")
 	if strings.Contains(p, "%") || strings.Contains(p, "\\") {
 		return "", ErrPath
 	}
+	if pre := clientPrefix[c.APIType]; pre != "" {
+		p = strings.TrimPrefix(p, pre)
+	}
 	if re := inference[c.APIType]; re == nil || !re.MatchString(p) {
 		return "", ErrPath
 	}
-	u, err := url.Parse(strings.TrimRight(c.BaseURL, "/") + "/" + strings.TrimLeft(path, "/"))
+	u, err := url.Parse(strings.TrimRight(c.BaseURL, "/") + "/" + p)
 	if err != nil {
 		return "", err
 	}

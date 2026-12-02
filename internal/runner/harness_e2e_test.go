@@ -61,7 +61,8 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(mcpSrv.Close)
 	t.Cleanup(e.F.MCPProxy.Close)
 	e.GitHub.Install("acme/payments", "acme/web")
-	e.SQL(t, `INSERT INTO providers (name, api_type, base_url, auth_style) VALUES ('fake', 'openai-completions', $1, 'bearer')`, ms.URL+"/v1")
+	e.SQL(t, `INSERT INTO providers (name, api_type, base_url, auth_style) VALUES ('fake', 'openai-completions', $1, 'bearer'),
+		('fake-responses', 'openai-responses', $1, 'bearer'), ('fake-anthropic', 'anthropic-messages', $1, 'x_api_key')`, ms.URL+"/v1")
 	e.SQL(t, `INSERT INTO mcp_servers (name, url) VALUES ('catalog', $1)`, mcpSrv.URL)
 	e.SQL(t, `UPDATE repositories SET mcp_servers = '{catalog}'`)
 	ff := fakefeeds.New("Basic " + base64.StdEncoding.EncodeToString([]byte("feed:"+feedSecret)))
