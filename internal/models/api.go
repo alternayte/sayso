@@ -344,11 +344,7 @@ func (s *Service) UpstreamModels(ctx context.Context, name string) ([]string, er
 	if err != nil {
 		return typed, nil
 	}
-	u, err := c.Endpoint("models", "")
-	if err != nil {
-		return typed, nil
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.ModelsURL(), nil)
 	if err != nil {
 		return typed, nil
 	}
