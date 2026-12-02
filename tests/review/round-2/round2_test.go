@@ -27,6 +27,10 @@ func TestReview2_03_ModelProxyForwardsInferenceCallsOnly(t *testing.T) {
 		{"openai-completions", "chat/completions", true},
 		{"openai-responses", "responses", true},
 		{"anthropic-messages", "messages", true},
+		{"anthropic-messages", "v1/messages", true},
+		{"anthropic-messages", "v1/v1/messages", false},
+		{"anthropic-messages", "v1/messages/count_tokens", false},
+		{"openai-completions", "v1/chat/completions", false},
 		{"google-generative-ai", "models/gemini-2.5-pro:streamGenerateContent", true},
 		{"openai-completions", "%2e%2e/%2e%2e/admin/keys", false},
 		{"openai-completions", "../admin/keys", false},
@@ -37,9 +41,12 @@ func TestReview2_03_ModelProxyForwardsInferenceCallsOnly(t *testing.T) {
 	}
 	for _, c := range cases {
 		cfg := models.Config{APIType: c.api, BaseURL: "https://llm.acme.test/v1"}
-		_, err := cfg.Endpoint(c.path, "")
+		u, err := cfg.Endpoint(c.path, "")
 		if (err == nil) != c.ok {
 			t.Errorf("%s %s: err %v", c.api, c.path, err)
+		}
+		if err == nil && strings.Contains(u, "/v1/v1/") {
+			t.Errorf("%s %s: upstream %s", c.api, c.path, u)
 		}
 	}
 }

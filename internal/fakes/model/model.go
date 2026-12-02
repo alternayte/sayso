@@ -80,15 +80,14 @@ func (f *Fake) Reset() {
 	f.mu.Unlock()
 }
 
-// Handler serves the three API types. The base URL may end with /v1 or not.
+// Handler serves the three API types at the paths of the real providers,
+// under /v1 only, so a proxy that forwards a wrong path gets a 404.
 func (f *Fake) Handler() http.Handler {
 	mux := http.NewServeMux()
-	for _, prefix := range []string{"", "/v1"} {
-		mux.HandleFunc("POST "+prefix+"/chat/completions", f.completions)
-		mux.HandleFunc("POST "+prefix+"/responses", f.responses)
-		mux.HandleFunc("POST "+prefix+"/messages", f.messages)
-		mux.HandleFunc("GET "+prefix+"/models", f.models)
-	}
+	mux.HandleFunc("POST /v1/chat/completions", f.completions)
+	mux.HandleFunc("POST /v1/responses", f.responses)
+	mux.HandleFunc("POST /v1/messages", f.messages)
+	mux.HandleFunc("GET /v1/models", f.models)
 	return f.record(mux)
 }
 
