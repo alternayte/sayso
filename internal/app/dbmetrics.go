@@ -64,7 +64,7 @@ func (m *dbMetrics) Collect(ch chan<- prometheus.Metric) {
 		}
 	}
 	// Each family lists every label value, so an empty table still shows zeros.
-	counts(m.rounds, prometheus.GaugeValue, `SELECT s, count(r.id)::float8 FROM unnest(ARRAY['queued','running','publishing','done','failed','cancelled','budget_exceeded']) s
+	counts(m.rounds, prometheus.GaugeValue, `SELECT s, count(r.id)::float8 FROM unnest(ARRAY['queued','running','publishing','done','failed','cancelled','budget_exceeded','skipped']) s
 		LEFT JOIN rounds r ON r.status = s GROUP BY s`)
 	counts(m.tokens, prometheus.CounterValue, `SELECT 'in', coalesce(sum(tokens_in), 0)::float8 FROM model_usage UNION ALL SELECT 'out', coalesce(sum(tokens_out), 0)::float8 FROM model_usage`)
 	counts(m.cost, prometheus.CounterValue, `SELECT coalesce(sum(cost_usd), 0)::float8 FROM model_usage`)

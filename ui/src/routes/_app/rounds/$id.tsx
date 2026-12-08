@@ -230,6 +230,7 @@ function Round() {
               {q.data.risk ? <span className="t-hint">{t("round.risk", { risk: q.data.risk })}</span> : null}
               <span className="t-hint">{t("round.trigger", { trigger: q.data.trigger })}</span>
             </div>
+            {q.data.status === "queued" && q.data.waits_for ? <p className="text-ink">{q.data.waits_for}</p> : null}
             {q.data.reason ? <Reason reason={q.data.reason} /> : null}
             {q.data.mode === "shadow" ? <Alert>{t("round.shadow")}</Alert> : null}
             {q.data.unchecked?.length ? <Alert>{t("round.unchecked", { ids: q.data.unchecked.join(", ") })}</Alert> : null}

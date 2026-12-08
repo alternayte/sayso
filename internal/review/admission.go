@@ -53,13 +53,17 @@ func (a *Activities) Admit(ctx context.Context, in AdmitInput) (uuid.UUID, error
 		return uuid.Nil, err
 	}
 	poll := 500 * time.Millisecond
-	for {
+	shown := 0
+	for i := 0; ; i++ {
 		admitted, err := a.tryAdmit(ctx, id)
 		if err != nil {
 			return uuid.Nil, err
 		}
 		if admitted {
 			return id, nil
+		}
+		if in.RoundID != nil && i%positionEvery == 0 {
+			shown = a.showPosition(ctx, *in.RoundID, id, shown)
 		}
 		if activity.IsActivity(ctx) {
 			activity.RecordHeartbeat(ctx, id.String())
@@ -71,6 +75,38 @@ func (a *Activities) Admit(ctx context.Context, in AdmitInput) (uuid.UUID, error
 		case <-time.After(poll):
 		}
 	}
+}
+
+// positionEvery is the number of polls between two reads of the queue
+// position of a round.
+const positionEvery = 10
+
+// showPosition updates the check run of a queued round when its position
+// in the admission queue changed, and returns the position it shows. The
+// position is information: a failure to show it never stops admission.
+func (a *Activities) showPosition(ctx context.Context, roundID, id uuid.UUID, shown int) int {
+	var ahead int
+	err := a.Pool.QueryRow(ctx, `
+		WITH waiting AS (
+			SELECT w.id, w.repository_id, w.kind, w.priority, w.enqueued_at FROM admissions w
+			WHERE w.admitted_at IS NULL AND w.released_at IS NULL
+		), last AS (
+			SELECT repository_id, max(admitted_at) AS at FROM admissions WHERE admitted_at IS NOT NULL AND kind = 'round' GROUP BY repository_id
+		), ranked AS (
+			SELECT w.id, row_number() OVER (ORDER BY w.priority, CASE WHEN w.kind = 'round' THEN coalesce(l.at, '-infinity') END NULLS FIRST, w.enqueued_at) - 1 AS ahead
+			FROM waiting w LEFT JOIN last l ON l.repository_id = w.repository_id
+		)
+		SELECT ahead FROM ranked WHERE id = $1`, id).Scan(&ahead)
+	if err != nil || ahead == shown {
+		return shown
+	}
+	if _, err := a.Pool.Exec(ctx, `UPDATE rounds SET waits_for = $2 WHERE id = $1 AND status = 'queued'`, roundID, slotWait(ahead)); err != nil {
+		return shown
+	}
+	if err := a.Publisher.MarkWaiting(ctx, roundID); err != nil && activity.IsActivity(ctx) {
+		activity.GetLogger(ctx).Warn("show queue position", "round", roundID, "error", err)
+	}
+	return ahead
 }
 
 // tryAdmit admits the next waiter when a slot is free and reports whether

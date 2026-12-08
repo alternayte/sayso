@@ -261,6 +261,26 @@ func (f *Fake) PushFiles(repo string, number int, forced bool, files map[string]
 	return f.PullEvent(repo, number, "synchronize", map[string]any{"before": before, "after": after})
 }
 
+// FastForward moves the head of a pull request to the tip of branch, as
+// the merge of a fix pull request into it does, and sends synchronize.
+func (f *Fake) FastForward(repo string, number int, branch string) (string, int) {
+	f.mu.Lock()
+	r := f.repos[repo]
+	p := r.Pulls[number]
+	before := p.HeadSHA
+	after, err := f.git(r.dir, "rev-parse", "refs/heads/"+branch)
+	if err == nil {
+		_, err = f.git(r.dir, "update-ref", "refs/heads/"+p.HeadRef, after)
+	}
+	if err != nil {
+		f.mu.Unlock()
+		panic(err)
+	}
+	p.HeadSHA = after
+	f.mu.Unlock()
+	return f.PullEvent(repo, number, "synchronize", map[string]any{"before": before, "after": after})
+}
+
 // SetPull changes a pull request without sending an event.
 func (f *Fake) SetPull(repo string, number int, change func(*Pull)) {
 	f.mu.Lock()
@@ -424,6 +444,7 @@ func (f *Fake) compare(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	repo := f.repoOf(r)
 	status, mergeBase := "diverged", ""
+	commits := []map[string]any{}
 	if repo != nil && ok {
 		switch anc, known := f.isAncestor(repo, base, head); {
 		case !known:
@@ -436,13 +457,23 @@ func (f *Fake) compare(w http.ResponseWriter, r *http.Request) {
 			status = "ahead"
 		}
 		mergeBase, _ = f.git(repo.dir, "merge-base", base, head)
+		if log, err := f.git(repo.dir, "log", "--reverse", "--format=%H%x00%an%x00%B%x1e", base+".."+head); err == nil {
+			for _, rec := range strings.Split(log, "\x1e") {
+				parts := strings.SplitN(strings.TrimLeft(rec, "\n"), "\x00", 3)
+				if len(parts) != 3 {
+					continue
+				}
+				commits = append(commits, map[string]any{"sha": parts[0], "author": nil,
+					"commit": map[string]any{"message": strings.TrimSpace(parts[2]), "author": map[string]any{"name": parts[1]}}})
+			}
+		}
 	}
 	f.mu.Unlock()
 	if repo == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": status, "merge_base_commit": map[string]any{"sha": mergeBase}})
+	writeJSON(w, http.StatusOK, map[string]any{"status": status, "merge_base_commit": map[string]any{"sha": mergeBase}, "commits": commits})
 }
 
 func (f *Fake) getComment(w http.ResponseWriter, r *http.Request) {

@@ -17,7 +17,7 @@ type RoundFilter = NonNullable<Query["round_status"]>;
 export type ReviewsSearch = { state?: Exclude<PullState, "">; round_status?: Exclude<RoundFilter, "">; repository?: string };
 
 const pullStates = ["open", "paused", "closed", "merged"] as const;
-const roundStates = ["queued", "running", "done", "failed", "cancelled"] as const;
+const roundStates = ["queued", "running", "done", "failed", "cancelled", "skipped"] as const;
 
 function pick<T extends string>(v: unknown, allowed: readonly T[]): T | undefined {
   return allowed.find((a) => a === v);

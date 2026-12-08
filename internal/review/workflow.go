@@ -27,6 +27,10 @@ const commandsVersion = "commands"
 // that failed after its retries.
 const failedCommandsVersion = "failed-commands"
 
+// liveStateVersion marks the workflow code that creates a round when its
+// head update arrives and shows its wait on GitHub (issue #33).
+const liveStateVersion = "live-state"
+
 // MaxSignals is the signal count after which PRReview continues as new (§7.1).
 const MaxSignals = 200
 
@@ -47,6 +51,10 @@ type State struct {
 	Signals int `json:"signals"`
 	// Queue holds reply and fix work that waits for the running round (§7.1).
 	Queue []uuid.UUID `json:"queue,omitempty"`
+	// Waiting is the queued round that starts after the debounce or the
+	// running reply or fix run, and WaitUntil the end of its debounce.
+	Waiting   *uuid.UUID `json:"waiting,omitempty"`
+	WaitUntil time.Time  `json:"wait_until,omitempty"`
 }
 
 // RoundInput is the input of ReviewRound.
@@ -89,7 +97,13 @@ func ReviewRound(ctx workflow.Context, in RoundInput) (err error) {
 	if err := workflow.ExecuteActivity(sctx, act.ResolveConfig, in.RoundID).Get(sctx, nil); err != nil {
 		return err
 	}
-	if err := workflow.ExecuteActivity(sctx, act.MarkStarted, in.RoundID).Get(sctx, nil); err != nil {
+	// The check run stays queued until the agent run slot is free.
+	live := workflow.GetVersion(ctx, liveStateVersion, workflow.DefaultVersion, 1) >= 1
+	started := act.MarkStarted
+	if live {
+		started = act.MarkQueued
+	}
+	if err := workflow.ExecuteActivity(sctx, started, in.RoundID).Get(sctx, nil); err != nil {
 		return err
 	}
 	actx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
@@ -99,6 +113,13 @@ func ReviewRound(ctx workflow.Context, in RoundInput) (err error) {
 	var admission uuid.UUID
 	if err := workflow.ExecuteActivity(actx, act.Admit, AdmitInput{RoundID: &in.RoundID, RepositoryID: in.RepositoryID, Kind: KindRound}).Get(actx, &admission); err != nil {
 		return err
+	}
+	if live {
+		if err := workflow.ExecuteActivity(sctx, act.MarkStarted, in.RoundID).Get(sctx, nil); err != nil {
+			dctx, _ := workflow.NewDisconnectedContext(sctx)
+			_ = workflow.ExecuteActivity(dctx, act.Release, admission).Get(dctx, nil)
+			return err
+		}
 	}
 	var timeoutMin int
 	if err := workflow.ExecuteActivity(sctx, act.RoundTimeout, in.RoundID).Get(sctx, &timeoutMin); err != nil {
@@ -169,6 +190,13 @@ func AgentWork(ctx workflow.Context, in WorkInput) (err error) {
 	if err := workflow.ExecuteActivity(actx, act.Admit, AdmitInput{WorkID: &in.WorkID, RepositoryID: in.RepositoryID, Kind: in.Kind}).Get(actx, &admission); err != nil {
 		return err
 	}
+	if workflow.GetVersion(ctx, liveStateVersion, workflow.DefaultVersion, 1) >= 1 {
+		if err := workflow.ExecuteActivity(sctx, act.MarkWorkStarted, in.WorkID).Get(sctx, nil); err != nil {
+			dctx, _ := workflow.NewDisconnectedContext(sctx)
+			_ = workflow.ExecuteActivity(dctx, act.Release, admission).Get(dctx, nil)
+			return err
+		}
+	}
 	var timeoutMin int
 	if err := workflow.ExecuteActivity(sctx, act.ReplyTimeout, in.WorkID).Get(sctx, &timeoutMin); err != nil {
 		return err
@@ -207,6 +235,8 @@ func PRReview(ctx workflow.Context, st State) error {
 		return err
 	}
 	commands := workflow.GetVersion(ctx, commandsVersion, workflow.DefaultVersion, 1) >= 1
+	live := workflow.GetVersion(ctx, liveStateVersion, workflow.DefaultVersion, 1) >= 1
+	wait := time.Duration(debounce) * time.Second
 	var current *running
 	var currentWork *running
 	var timer workflow.Future
@@ -214,12 +244,18 @@ func PRReview(ctx workflow.Context, st State) error {
 	closed := false
 	var closeSignal signals.Signal
 
-	startTimer := func() {
+	startTimer := func(d time.Duration) {
 		if timerCancel != nil {
 			timerCancel()
 		}
 		tctx, cancel := workflow.WithCancel(ctx)
-		timer, timerCancel = workflow.NewTimer(tctx, time.Duration(debounce)*time.Second), cancel
+		timer, timerCancel = workflow.NewTimer(tctx, d), cancel
+	}
+	stopTimer := func() {
+		if timerCancel != nil {
+			timerCancel()
+		}
+		timer, timerCancel = nil, nil
 	}
 	cancelCurrent := func(reason string) {
 		if current == nil {
@@ -227,6 +263,18 @@ func PRReview(ctx workflow.Context, st State) error {
 		}
 		_ = workflow.ExecuteActivity(sctx, act.SetCancelReason, current.id, reason).Get(sctx, nil)
 		current.cancel()
+	}
+	launchChild := func(id uuid.UUID) {
+		if current != nil {
+			cancelCurrent("Cancelled for a newer commit")
+		}
+		cctx, cancel := workflow.WithCancel(ctx)
+		cctx = workflow.WithChildOptions(cctx, workflow.ChildWorkflowOptions{
+			WorkflowID: "round/" + id.String(), TaskQueue: signals.TaskQueue,
+			WaitForCancellation: true,
+		})
+		f := workflow.ExecuteChildWorkflow(cctx, RoundWorkflowType, RoundInput{RoundID: id, RepositoryID: st.RepositoryID})
+		current = &running{id: id, future: f, cancel: cancel}
 	}
 	startRound := func(s signals.Signal) {
 		// A reply or fix run finishes first; the round starts after it.
@@ -249,16 +297,79 @@ func PRReview(ctx workflow.Context, st State) error {
 			log.Info("no round", "reason", d.Reason)
 			return
 		}
-		if current != nil {
-			cancelCurrent("Cancelled for a newer commit")
+		launchChild(*d.RoundID)
+	}
+	// finishWaiting ends the queued round without a start.
+	finishWaiting := func(status, reason string) {
+		if st.Waiting == nil {
+			return
 		}
-		cctx, cancel := workflow.WithCancel(ctx)
-		cctx = workflow.WithChildOptions(cctx, workflow.ChildWorkflowOptions{
-			WorkflowID: "round/" + d.RoundID.String(), TaskQueue: signals.TaskQueue,
-			WaitForCancellation: true,
-		})
-		f := workflow.ExecuteChildWorkflow(cctx, RoundWorkflowType, RoundInput{RoundID: *d.RoundID, RepositoryID: st.RepositoryID})
-		current = &running{id: *d.RoundID, future: f, cancel: cancel}
+		_ = workflow.ExecuteActivity(sctx, act.FinishRound, Finish{RoundID: *st.Waiting, Status: status, Reason: reason}).Get(sctx, nil)
+		st.Waiting = nil
+		stopTimer()
+	}
+	// launch starts the queued round when its debounce ended and no reply
+	// or fix run runs. It checks the pull request again first.
+	launch := func() {
+		if st.Waiting == nil || timer != nil {
+			return
+		}
+		id := *st.Waiting
+		if currentWork != nil {
+			_ = workflow.ExecuteActivity(sctx, act.MarkWaiting, WaitInput{RoundID: id, WorkID: &currentWork.id}).Get(sctx, nil)
+			return
+		}
+		var g Decision
+		if err := workflow.ExecuteActivity(sctx, act.StartGate, GateInput{RoundID: id, Paused: st.Paused}).Get(sctx, &g); err != nil {
+			log.Error("start gate failed", "error", err)
+			finishWaiting("failed", reasonOf(err))
+			return
+		}
+		st.Waiting = nil
+		if g.RoundID == nil {
+			log.Info("no round", "reason", g.Reason)
+			if g.Paused {
+				_ = workflow.ExecuteActivity(sctx, act.SetReviewState, st.ReviewID, "paused").Get(sctx, nil)
+			}
+			return
+		}
+		launchChild(id)
+	}
+	// waitRound creates the round of a head update at once, so the pull
+	// request shows it (issue #33). It starts after delay, and after the
+	// running reply or fix run.
+	waitRound := func(s signals.Signal, delay time.Duration) {
+		in := DecideInput{ReviewID: st.ReviewID, Trigger: s.Trigger, Paused: st.Paused}
+		if delay > 0 {
+			at := workflow.Now(ctx).Add(delay)
+			in.StartsAt, in.Debounce = &at, int(delay/time.Second)
+		}
+		var d Decision
+		if err := workflow.ExecuteActivity(sctx, act.Decide, in).Get(sctx, &d); err != nil {
+			log.Error("decide failed", "error", err)
+			return
+		}
+		state := "open"
+		if d.Paused {
+			state = "paused"
+		}
+		_ = workflow.ExecuteActivity(sctx, act.SetReviewState, st.ReviewID, state).Get(sctx, nil)
+		if d.RoundID == nil {
+			log.Info("no round", "reason", d.Reason)
+			return
+		}
+		if st.Waiting != nil {
+			_ = workflow.ExecuteActivity(sctx, act.Supersede, *st.Waiting, *d.RoundID).Get(sctx, nil)
+		}
+		st.Waiting = d.RoundID
+		if delay > 0 {
+			st.WaitUntil = *in.StartsAt
+			startTimer(delay)
+			_ = workflow.ExecuteActivity(sctx, act.MarkWaiting, WaitInput{RoundID: *d.RoundID}).Get(sctx, nil)
+			return
+		}
+		stopTimer()
+		launch()
 	}
 	startWork := func() {
 		if !commands || current != nil || currentWork != nil || len(st.Queue) == 0 {
@@ -279,7 +390,11 @@ func PRReview(ctx workflow.Context, st State) error {
 	apply := func(o CommandOutcome) {
 		switch o.Action {
 		case ActionRound:
-			startRound(signals.Signal{Trigger: signals.TriggerCommand})
+			if live {
+				waitRound(signals.Signal{Trigger: signals.TriggerCommand}, 0)
+			} else {
+				startRound(signals.Signal{Trigger: signals.TriggerCommand})
+			}
 		case ActionPause:
 			st.Paused = true
 			_ = workflow.ExecuteActivity(sctx, act.SetReviewState, st.ReviewID, "paused").Get(sctx, nil)
@@ -293,8 +408,20 @@ func PRReview(ctx workflow.Context, st State) error {
 		}
 		startWork()
 	}
-	if st.Pending != nil {
-		startTimer()
+	switch {
+	case live && st.Pending != nil:
+		// A head update from a run before the live state.
+		p := *st.Pending
+		st.Pending = nil
+		waitRound(p, wait)
+	case st.Pending != nil:
+		startTimer(wait)
+	case live && st.Waiting != nil:
+		if rest := st.WaitUntil.Sub(workflow.Now(ctx)); rest > 0 {
+			startTimer(rest)
+		} else {
+			launch()
+		}
 	}
 	startWork()
 
@@ -313,12 +440,18 @@ func PRReview(ctx workflow.Context, st State) error {
 			var s signals.Signal
 			c.Receive(ctx, &s)
 			st.Signals++
-			if s.Trigger == signals.TriggerCommand || s.Trigger == signals.TriggerCheckRerequest {
+			explicit := s.Trigger == signals.TriggerCommand || s.Trigger == signals.TriggerCheckRerequest
+			switch {
+			case live && explicit:
+				waitRound(s, 0)
+			case live:
+				waitRound(s, wait)
+			case explicit:
 				startRound(s)
-				return
+			default:
+				st.Pending = &s
+				startTimer(wait)
 			}
-			st.Pending = &s
-			startTimer()
 		})
 		sel.AddReceive(draft, func(c workflow.ReceiveChannel, _ bool) {
 			c.Receive(ctx, nil)
@@ -350,6 +483,9 @@ func PRReview(ctx workflow.Context, st State) error {
 			st.Signals++
 			if current != nil && current.id.String() == s.RoundID {
 				cancelCurrent("Cancelled by @" + s.Actor)
+			}
+			if live && st.Waiting != nil && st.Waiting.String() == s.RoundID {
+				finishWaiting("cancelled", "Cancelled by @"+s.Actor)
 			}
 		})
 		for i, c := range later {
@@ -384,6 +520,12 @@ func PRReview(ctx workflow.Context, st State) error {
 		if timer != nil {
 			sel.AddFuture(timer, func(f workflow.Future) {
 				timer, timerCancel = nil, nil
+				if live {
+					if f.Get(ctx, nil) == nil {
+						launch()
+					}
+					return
+				}
 				if f.Get(ctx, nil) != nil || st.Pending == nil {
 					return
 				}
@@ -409,7 +551,9 @@ func PRReview(ctx workflow.Context, st State) error {
 				if currentWork == w {
 					currentWork = nil
 				}
-				if st.Pending != nil && timer == nil {
+				if live {
+					launch()
+				} else if st.Pending != nil && timer == nil {
 					p := *st.Pending
 					st.Pending = nil
 					startRound(p)
@@ -430,6 +574,7 @@ func PRReview(ctx workflow.Context, st State) error {
 			return ctx.Err()
 		}
 		if closed {
+			finishWaiting("cancelled", "Cancelled: the pull request is closed")
 			if timerCancel != nil {
 				timerCancel()
 			}

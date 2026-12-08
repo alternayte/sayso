@@ -63,6 +63,62 @@ func (a *Activities) finishWork(ctx context.Context, id uuid.UUID, status, reaso
 	return err
 }
 
+// failWork records a reply or fix run that did not finish and shows the
+// failure on the pull request: the Last line of the summary, and, when a
+// comment started the run and reply is true, the same line in its thread.
+// reply is false where the caller already answered the comment.
+func (a *Activities) failWork(ctx context.Context, id uuid.UUID, reason string, outcome any, reply bool) error {
+	if err := a.finishWork(ctx, id, "failed", reason, outcome); err != nil {
+		return err
+	}
+	w, err := a.work(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := a.Publisher.ReviewStatusLine(ctx, w.reviewID); err != nil {
+		return err
+	}
+	if !reply || w.commentID == 0 {
+		return nil
+	}
+	run, err := a.Publisher.Work(ctx, id)
+	if err != nil {
+		return err
+	}
+	line, err := a.Publisher.FailedLine(ctx, run)
+	if err != nil {
+		return err
+	}
+	p, err := a.pr(ctx, w.reviewID)
+	if err != nil {
+		return err
+	}
+	return a.answer(ctx, p, comment{id: w.commentID, source: w.source}, line)
+}
+
+// MarkWorkStarted shows the start of a reply or fix run when its agent run
+// starts: the 👀 reaction on the comment that started it, and the Now line
+// of the summary.
+func (a *Activities) MarkWorkStarted(ctx context.Context, id uuid.UUID) error {
+	if _, err := a.Pool.Exec(ctx, `UPDATE agent_work SET started_at = coalesce(started_at, now()) WHERE id = $1`, id); err != nil {
+		return err
+	}
+	w, err := a.work(ctx, id)
+	if err != nil {
+		return err
+	}
+	if w.commentID != 0 {
+		p, err := a.pr(ctx, w.reviewID)
+		if err != nil {
+			return err
+		}
+		if err := p.gh.Client.ReactToComment(ctx, p.gh.Token, p.gh.Inst, p.full, w.source, w.commentID, "eyes"); err != nil {
+			return err
+		}
+	}
+	return a.Publisher.ReviewStatusLine(ctx, w.reviewID)
+}
+
 // PrepareWork builds the spec of a reply or fix run from the review's last
 // round and the finding's thread (§11.3).
 func (a *Activities) PrepareWork(ctx context.Context, id uuid.UUID) error {
@@ -73,7 +129,7 @@ func (a *Activities) PrepareWork(ctx context.Context, id uuid.UUID) error {
 	var cfgRaw []byte
 	err = a.Pool.QueryRow(ctx, `SELECT config_snapshot FROM rounds WHERE review_id = $1 AND config_snapshot IS NOT NULL ORDER BY created_at DESC LIMIT 1`, w.reviewID).Scan(&cfgRaw)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return a.finishWork(ctx, id, "failed", "the review has no round yet", nil)
+		return a.failWork(ctx, id, "the review has no round yet", nil, true)
 	}
 	if err != nil {
 		return err
@@ -111,7 +167,7 @@ func (a *Activities) PrepareWork(ctx context.Context, id uuid.UUID) error {
 		var ts []runner.Model
 		_ = json.Unmarshal(targets, &ts)
 		if len(ts) == 0 {
-			return a.finishWork(ctx, id, "failed", NoModelTarget(stage, profile), nil)
+			return a.failWork(ctx, id, NoModelTarget(stage, profile), nil, true)
 		}
 		if stage == w.kind {
 			cfg.BudgetUSD = budget
@@ -214,7 +270,7 @@ func (a *Activities) ApplyWork(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 	if runID == nil || runStatus != "done" {
-		return a.finishWork(ctx, id, "failed", "the agent run ended: "+exit, nil)
+		return a.failWork(ctx, id, "the agent run ended: "+exit, nil, true)
 	}
 	res, err := runner.ReadResult(ctx, a.Pool, a.Stores, *runID)
 	if err != nil {
@@ -232,7 +288,7 @@ func (a *Activities) ApplyWork(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 	if res.Reply == nil {
-		return a.finishWork(ctx, id, "failed", "the reply run gave no reply", nil)
+		return a.failWork(ctx, id, "the reply run gave no reply", nil, true)
 	}
 	c := comment{id: w.commentID, source: w.source}
 	if w.source == "review" && f.CommentID != nil {
@@ -361,7 +417,7 @@ func (a *Activities) applyFix(ctx context.Context, w work, p *prRef, res *runner
 		if err := a.answer(ctx, p, reply, "Sayso opened no fix pull request. No fix passed the check.\n\n"+fixList(out.Results)); err != nil {
 			return err
 		}
-		return a.finishWork(ctx, w.id, "failed", "no fix passed the check", out)
+		return a.failWork(ctx, w.id, "no fix passed the check", out, false)
 	}
 
 	pr, err := p.gh.Client.GetPull(ctx, p.gh.Token, p.gh.Inst, p.full, p.number)
@@ -391,11 +447,16 @@ func (a *Activities) applyFix(ctx context.Context, w work, p *prRef, res *runner
 			return err
 		}
 		if !created {
-			return a.finishWork(ctx, w.id, "failed", "the branch "+branch+" exists and Sayso did not create it", nil)
+			return a.failWork(ctx, w.id, "the branch "+branch+" exists and Sayso did not create it", nil, true)
 		}
 	} else if _, err := a.Pool.Exec(ctx, `UPDATE agent_work SET branch_created = true WHERE id = $1`, w.id); err != nil {
 		return err
 	}
+	var runID uuid.UUID
+	if err := a.Pool.QueryRow(ctx, `SELECT agent_run_id FROM agent_work WHERE id = $1`, w.id).Scan(&runID); err != nil {
+		return err
+	}
+	runURL := strings.TrimRight(a.Publisher.BaseURL, "/") + "/runs/" + runID.String()
 	committed := prior.Commits
 	if prior.Branch != branch {
 		committed = 0
@@ -425,7 +486,8 @@ func (a *Activities) applyFix(ctx context.Context, w work, p *prRef, res *runner
 			// The head moved, or a dropped fix came before it.
 			setResult(pt.f.Label(), "dropped", "the patch does not apply to the head branch: "+applyErr.Error())
 		} else {
-			msg := fmt.Sprintf("Fix %s: %s", pt.f.Label(), publish.Safe(pt.patch.Title))
+			// The trailers name the cause of the commit (issue #33).
+			msg := fmt.Sprintf("Fix %s: %s\n\nSayso-Fix: %s\nSayso-Run: %s", pt.f.Label(), publish.Safe(pt.patch.Title), pt.f.Label(), runURL)
 			if _, err := p.gh.Client.CommitFiles(ctx, p.gh.Token, p.gh.Inst, p.full, branch, msg, changed); err != nil {
 				return err
 			}
@@ -443,7 +505,7 @@ func (a *Activities) applyFix(ctx context.Context, w work, p *prRef, res *runner
 		if err := a.answer(ctx, p, reply, "Sayso opened no fix pull request. No fix applies to the head branch.\n\n"+fixList(out.Results)); err != nil {
 			return err
 		}
-		return a.finishWork(ctx, w.id, "failed", "no fix applies to the head branch", out)
+		return a.failWork(ctx, w.id, "no fix applies to the head branch", out, false)
 	}
 	labels := make([]string, 0, len(fs))
 	for _, f := range fs {
@@ -505,9 +567,17 @@ func patchPaths(files []*gitdiff.File) ([]string, string) {
 	return paths, ""
 }
 
-// FailWork records a work item that did not finish.
+// FailWork records a work item that did not finish and shows it on the
+// pull request.
 func (a *Activities) FailWork(ctx context.Context, id uuid.UUID, reason string) error {
-	return a.finishWork(ctx, id, "failed", reason, nil)
+	var status string
+	if err := a.Pool.QueryRow(ctx, `SELECT status FROM agent_work WHERE id = $1`, id).Scan(&status); err != nil {
+		return err
+	}
+	if status == "failed" || status == "done" || status == "cancelled" {
+		return nil
+	}
+	return a.failWork(ctx, id, reason, nil, true)
 }
 
 // patchPath strips the a/ or b/ prefix like git apply -p1, which the runtime

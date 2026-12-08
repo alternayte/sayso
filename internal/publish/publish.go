@@ -117,21 +117,23 @@ type round struct {
 	CheckRunID, SummaryCommentID *int64
 	Unchallenged                 []runner.Finding
 	ToolLimitStages              []string
+	Commits                      *Commits
 }
 
 func (p *Publisher) load(ctx context.Context, roundID uuid.UUID) (*round, error) {
 	r := &round{ID: roundID}
 	var verdict *string
-	var assessment, outcome, config, skill, unchallenged []byte
+	var assessment, outcome, config, skill, unchallenged, commits []byte
 	err := p.Pool.QueryRow(ctx, `SELECT ro.review_id, rv.repository_id, rv.pr_number, rp.full_name, rp.mode, rp.installation_id, ro.head_sha, ro.status,
 			ro.failure_reason, ro.verdict, rv.state = 'paused',
-			ro.assessment, ro.ledger_outcome, ro.config_snapshot, ro.skill_ref, ro.check_run_id, rv.summary_comment_id, ro.unchallenged, ro.tool_limit_stages
+			ro.assessment, ro.ledger_outcome, ro.config_snapshot, ro.skill_ref, ro.check_run_id, rv.summary_comment_id, ro.unchallenged, ro.tool_limit_stages, ro.commits
 		FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id JOIN repositories rp ON rp.id = rv.repository_id WHERE ro.id = $1`, roundID).
 		Scan(&r.ReviewID, &r.RepositoryID, &r.Number, &r.FullName, &r.Mode, &r.Inst, &r.HeadSHA, &r.Status, &r.Reason, &verdict, &r.Paused,
-			&assessment, &outcome, &config, &skill, &r.CheckRunID, &r.SummaryCommentID, &unchallenged, &r.ToolLimitStages)
+			&assessment, &outcome, &config, &skill, &r.CheckRunID, &r.SummaryCommentID, &unchallenged, &r.ToolLimitStages, &commits)
 	if err != nil {
 		return nil, err
 	}
+	r.Commits = commitsOf(commits)
 	if verdict != nil {
 		r.Verdict = *verdict
 	}
@@ -185,9 +187,14 @@ func (p *Publisher) webURL(ctx context.Context) string {
 func (p *Publisher) summaryOf(ctx context.Context, tx pgx.Tx, r *round, ledger []findings.Finding, links map[string]string) (Summary, error) {
 	s := Summary{Status: r.Status, HeadSHA: r.HeadSHA, Reason: r.Reason, Paused: r.Paused, Verdict: r.Verdict, Assessment: r.Assessment, Links: links,
 		RoundURL: strings.TrimRight(p.BaseURL, "/") + "/rounds/" + r.ID.String(), ModelsURL: strings.TrimRight(p.BaseURL, "/") + "/settings/models",
-		Skill: r.Skill, Profiles: r.Profiles, ToolLimitStages: r.ToolLimitStages}
+		Skill: r.Skill, Profiles: r.Profiles, ToolLimitStages: r.ToolLimitStages, Commits: r.Commits}
+	live, err := p.liveLines(ctx, tx, r.ReviewID, r.ID)
+	if err != nil {
+		return s, err
+	}
+	s.Live = live
 	if r.Status != "done" {
-		s.ToolLimitStages = nil
+		s.ToolLimitStages, s.Commits = nil, nil
 		var verdict *string
 		var a []byte
 		err := tx.QueryRow(ctx, `SELECT verdict, assessment FROM rounds WHERE review_id = $1 AND status = 'done' AND id <> $2 ORDER BY finished_at DESC LIMIT 1`,
@@ -447,6 +454,17 @@ func (p *Publisher) Publish(ctx context.Context, roundID uuid.UUID) (Preview, er
 			return pv, err
 		}
 		diff = diffHunks(files)
+		if r.Status == "done" && r.Commits == nil {
+			if r.Commits, err = p.commitsSince(ctx, gh, r); err != nil {
+				return pv, err
+			}
+			if r.Commits != nil {
+				raw, _ := json.Marshal(r.Commits)
+				if _, err := p.Pool.Exec(ctx, `UPDATE rounds SET commits = $2 WHERE id = $1`, roundID, raw); err != nil {
+					return pv, err
+				}
+			}
+		}
 	}
 	web := p.webURL(ctx)
 	limit := p.intSetting(ctx, settings.MaxInlineComments, 10)
@@ -774,6 +792,64 @@ func (p *Publisher) annotate(ctx context.Context, gh Session, r *round, c Check,
 	return nil
 }
 
+// MarkWaiting shows a queued round on GitHub: a queued check whose title
+// says what the round waits for, and the status line (issue #33).
+func (p *Publisher) MarkWaiting(ctx context.Context, roundID uuid.UUID) error {
+	r, err := p.load(ctx, roundID)
+	if err != nil || r.Mode == "shadow" || r.Mode == "off" || r.Status != "queued" {
+		return err
+	}
+	var waits string
+	if err := p.Pool.QueryRow(ctx, `SELECT waits_for FROM rounds WHERE id = $1`, roundID).Scan(&waits); err != nil {
+		return err
+	}
+	if waits == "" {
+		waits = "Review of " + sha7(r.HeadSHA) + " queued"
+	}
+	gh, err := p.GitHub(ctx, r.Inst, r.FullName)
+	if err != nil {
+		return err
+	}
+	c := Check{Status: "queued", Title: waits, Summary: "Sayso reviews this commit when the wait ends."}
+	if _, err := p.putCheck(ctx, gh, r, c); err != nil {
+		return err
+	}
+	return p.ReviewStatusLine(ctx, r.ReviewID)
+}
+
+// Settle ends the check of a round that never started, cancelled or
+// skipped, and shows the review state in the summary. The summary keeps
+// the last round that ran.
+func (p *Publisher) Settle(ctx context.Context, roundID uuid.UUID) error {
+	r, err := p.load(ctx, roundID)
+	if err != nil || r.Mode == "shadow" || r.Mode == "off" {
+		return err
+	}
+	gh, err := p.GitHub(ctx, r.Inst, r.FullName)
+	if err != nil {
+		return err
+	}
+	if _, err := p.putCheck(ctx, gh, r, RenderCheck(r.Mode, r.Status, "", r.Reason, nil, nil, nil)); err != nil {
+		return err
+	}
+	return p.ReviewStatusLine(ctx, r.ReviewID)
+}
+
+// ReviewStatusLine renders the summary at the last round that started, or
+// at the newest round when none started, with the live lines.
+func (p *Publisher) ReviewStatusLine(ctx context.Context, reviewID uuid.UUID) error {
+	var id uuid.UUID
+	err := p.Pool.QueryRow(ctx, `SELECT id FROM rounds WHERE review_id = $1
+		ORDER BY (started_at IS NOT NULL OR status IN ('failed', 'budget_exceeded')) DESC, created_at DESC LIMIT 1`, reviewID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return p.StatusLine(ctx, id)
+}
+
 // MarkStarted shows a started round on GitHub (§7.2 step 2, REQ-PUB-006):
 // an in-progress check, the status line and the 👀 reaction. Shadow mode
 // writes nothing.
@@ -819,6 +895,10 @@ func (p *Publisher) StatusLine(ctx context.Context, roundID uuid.UUID) error {
 	_, _, _, links := plan(&round{FullName: r.FullName, Number: r.Number}, ledger, nil, 0, p.webURL(ctx))
 	s, err := p.summaryOf(ctx, tx, r, ledger, links)
 	if err != nil {
+		return err
+	}
+	_ = tx.Rollback(ctx)
+	if err := p.refreshLinks(ctx, r, &s, p.webURL(ctx)); err != nil {
 		return err
 	}
 	prio := github.Low

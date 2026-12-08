@@ -131,3 +131,18 @@ func TestSCN_PUB_021_ToolLimitLine(t *testing.T) {
 		t.Fatalf("check without a limit has the line: %+v", c)
 	}
 }
+
+// The trailers are the convention with Factoree (issue #33).
+func TestTrailers(t *testing.T) {
+	msg := "Fix S-2 and S-4\n\nBody text: not a trailer\nsecond line\n\nFactoree-Cause: sayso S-2, S-4\nfactoree-cause: base-conflict main\nFactoree-Run: https://factoree.test/runs/1\n"
+	got := Trailers(msg)
+	if c := got["factoree-cause"]; len(c) != 2 || c[0] != "sayso S-2, S-4" || c[1] != "base-conflict main" {
+		t.Fatalf("causes: %v", c)
+	}
+	if Trailers("Fix S-2\n\nBody text: not a trailer\nsecond line") != nil {
+		t.Fatal("a last paragraph with a non-trailer line has no trailers")
+	}
+	if Trailers("Subject: only") != nil {
+		t.Fatal("a subject line is no trailer")
+	}
+}

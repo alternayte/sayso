@@ -342,6 +342,7 @@
   "round.status.done": "Done",
   "round.status.failed": "Failed",
   "round.status.cancelled": "Cancelled",
+  "round.status.skipped": "Skipped",
   "round.status.budget_exceeded": "Budget spent",
   "verdict.looks_good": "Looks good",
   "verdict.changes_suggested": "Changes suggested",

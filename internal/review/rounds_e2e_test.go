@@ -152,16 +152,6 @@ func (e *env) summary(t *testing.T, n int) fakegh.IssueComment {
 	return fakegh.IssueComment{}
 }
 
-func (e *env) check(head string) fakegh.CheckRun {
-	var out fakegh.CheckRun
-	for _, c := range e.GitHub.CheckRuns() {
-		if c.HeadSHA == head {
-			out = c
-		}
-	}
-	return out
-}
-
 func TestSCN_E2E_001_GateBlocksThenFixPasses(t *testing.T) {
 	e := real(t, "gate")
 	pr := e.script(t, "e2e-caller", map[string]string{"ledger/ledger.go": noCheck})

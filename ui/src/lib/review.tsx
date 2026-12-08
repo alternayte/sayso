@@ -10,6 +10,7 @@ const statusTone: Record<string, "success" | "accent" | "warning" | "danger" | u
   failed: "danger",
   budget_exceeded: "danger",
   cancelled: undefined,
+  skipped: undefined,
 };
 
 /** RoundStatus cross-fades on a change and its dot pulses once; a running dot breathes. */
