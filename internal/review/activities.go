@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -75,6 +76,10 @@ type DecideInput struct {
 	Trigger  string    `json:"trigger"`
 	// Paused is the pause state of the workflow (command pause).
 	Paused bool `json:"paused"`
+	// StartsAt is the end of the debounce, and Debounce its length in
+	// seconds. A round without a debounce has neither.
+	StartsAt *time.Time `json:"starts_at,omitempty"`
+	Debounce int        `json:"debounce,omitempty"`
 }
 
 // Decide checks the rules of §7.1 and §7.3 and, when a round may start,
@@ -108,21 +113,8 @@ func (a *Activities) Decide(ctx context.Context, in DecideInput) (Decision, erro
 		return Decision{}, err
 	}
 	explicit := in.Trigger == signals.TriggerCommand || in.Trigger == signals.TriggerCheckRerequest
-	switch {
-	case pr.State != "open":
-		return Decision{Reason: "the pull request is closed"}, nil
-	case a.AppLogin != nil && strings.EqualFold(pr.User.Login, a.AppLogin(ctx)):
-		return Decision{Reason: "Sayso opened this pull request"}, nil
-	case pr.Draft:
-		return Decision{Reason: "the pull request is a draft", Paused: true}, nil
-	case slices.ContainsFunc(pr.Labels, func(l struct {
-		Name string `json:"name"`
-	}) bool {
-		return l.Name == SkipLabel
-	}):
-		return Decision{Reason: "the pull request has the " + SkipLabel + " label", Paused: true}, nil
-	case in.Paused && !explicit:
-		return Decision{Reason: "the review is paused", Paused: true}, nil
+	if d := a.blocked(ctx, pr, in.Paused, explicit); d.Reason != "" {
+		return d, nil
 	}
 	// The base of a round is the merge base: the base branch can move after
 	// the branch point, and its newer commits are not part of the change.
@@ -148,12 +140,139 @@ func (a *Activities) Decide(ctx context.Context, in DecideInput) (Decision, erro
 	} else if spent {
 		return Decision{Reason: "the monthly budget is spent"}, nil
 	}
+	waits := ""
+	if in.StartsAt != nil {
+		waits = fmt.Sprintf("Review starts at %s UTC, after the %d s debounce", in.StartsAt.UTC().Format("15:04"), in.Debounce)
+	}
 	id := uuid.Must(uuid.NewV7())
 	trigger := in.Trigger
-	if _, err := a.Pool.Exec(ctx, `INSERT INTO rounds (id, review_id, head_sha, base_sha, trigger) VALUES ($1, $2, $3, $4, $5)`, id, in.ReviewID, head, base, trigger); err != nil {
+	if _, err := a.Pool.Exec(ctx, `INSERT INTO rounds (id, review_id, head_sha, base_sha, trigger, starts_at, waits_for) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		id, in.ReviewID, head, base, trigger, in.StartsAt, waits); err != nil {
 		return Decision{}, err
 	}
 	return Decision{RoundID: &id}, nil
+}
+
+// blocked applies the rules that stop a round on a pull request as GitHub
+// has it now. The reason is empty when nothing blocks.
+func (a *Activities) blocked(ctx context.Context, pr github.PullRequest, paused, explicit bool) Decision {
+	switch {
+	case pr.State != "open":
+		return Decision{Reason: "the pull request is closed"}
+	case a.AppLogin != nil && strings.EqualFold(pr.User.Login, a.AppLogin(ctx)):
+		return Decision{Reason: "Sayso opened this pull request"}
+	case pr.Draft:
+		return Decision{Reason: "the pull request is a draft", Paused: true}
+	case slices.ContainsFunc(pr.Labels, func(l struct {
+		Name string `json:"name"`
+	}) bool {
+		return l.Name == SkipLabel
+	}):
+		return Decision{Reason: "the pull request has the " + SkipLabel + " label", Paused: true}
+	case paused && !explicit:
+		return Decision{Reason: "the review is paused", Paused: true}
+	}
+	return Decision{}
+}
+
+// waitsForWork is the wait text of a round behind a reply or fix run.
+func (a *Activities) waitsForWork(ctx context.Context, workID uuid.UUID) (string, error) {
+	w, err := a.Publisher.Work(ctx, workID)
+	if err != nil {
+		return "", err
+	}
+	name := w.Name()
+	if strings.HasPrefix(name, "fix run for ") {
+		name = "fix run of " + strings.TrimPrefix(name, "fix run for ")
+	}
+	return "Waits for the " + name + " to finish", nil
+}
+
+// GateInput names a queued round at the end of its wait.
+type GateInput struct {
+	RoundID uuid.UUID `json:"round_id"`
+	Paused  bool      `json:"paused"`
+}
+
+// StartGate checks the rules of Decide again when a queued round is about
+// to start: the pull request can change during the debounce. A blocked
+// round ends as skipped, with its check run.
+func (a *Activities) StartGate(ctx context.Context, in GateInput) (Decision, error) {
+	var full, trigger string
+	var inst int64
+	var number int
+	err := a.Pool.QueryRow(ctx, `SELECT rp.full_name, rp.installation_id, rv.pr_number, ro.trigger FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id
+		JOIN repositories rp ON rp.id = rv.repository_id WHERE ro.id = $1`, in.RoundID).Scan(&full, &inst, &number, &trigger)
+	if err != nil {
+		return Decision{}, err
+	}
+	gh, err := a.GitHub(ctx, inst, full)
+	if err != nil {
+		return Decision{}, err
+	}
+	pr, err := gh.Client.GetPull(ctx, gh.Token, gh.Inst, full, number)
+	if err != nil {
+		return Decision{}, err
+	}
+	d := a.blocked(ctx, pr, in.Paused, trigger == signals.TriggerCommand || trigger == signals.TriggerCheckRerequest)
+	if d.Reason == "" {
+		if spent, err := a.MonthlyBudgetSpent(ctx); err != nil {
+			return Decision{}, err
+		} else if spent {
+			d.Reason = "the monthly budget is spent"
+		}
+	}
+	if d.Reason == "" {
+		d.RoundID = &in.RoundID
+		return d, nil
+	}
+	return d, a.FinishRound(ctx, Finish{RoundID: in.RoundID, Status: "skipped", Reason: d.Reason})
+}
+
+// WaitInput names a queued round and the reply or fix run it waits for.
+type WaitInput struct {
+	RoundID uuid.UUID  `json:"round_id"`
+	WorkID  *uuid.UUID `json:"work_id,omitempty"`
+}
+
+// MarkWaiting shows a queued round on GitHub. With a work ID the round
+// waits for that reply or fix run.
+func (a *Activities) MarkWaiting(ctx context.Context, in WaitInput) error {
+	if in.WorkID != nil {
+		waits, err := a.waitsForWork(ctx, *in.WorkID)
+		if err != nil {
+			return err
+		}
+		if _, err := a.Pool.Exec(ctx, `UPDATE rounds SET waits_for = $2 WHERE id = $1 AND status = 'queued'`, in.RoundID, waits); err != nil {
+			return err
+		}
+	}
+	return a.Publisher.MarkWaiting(ctx, in.RoundID)
+}
+
+// Supersede ends a queued round that a newer round replaces.
+func (a *Activities) Supersede(ctx context.Context, old, newer uuid.UUID) error {
+	var head string
+	if err := a.Pool.QueryRow(ctx, `SELECT head_sha FROM rounds WHERE id = $1`, newer).Scan(&head); err != nil {
+		return err
+	}
+	return a.FinishRound(ctx, Finish{RoundID: old, Status: "cancelled", Reason: "Superseded by " + publish.Sha7(head)})
+}
+
+// MarkQueued shows a round that waits for an agent run slot (§7.3).
+func (a *Activities) MarkQueued(ctx context.Context, roundID uuid.UUID) error {
+	if _, err := a.Pool.Exec(ctx, `UPDATE rounds SET waits_for = $2 WHERE id = $1 AND status = 'queued'`, roundID, slotWait(0)); err != nil {
+		return err
+	}
+	return a.Publisher.MarkWaiting(ctx, roundID)
+}
+
+// slotWait is the wait text of a round in the admission queue.
+func slotWait(ahead int) string {
+	if ahead <= 0 {
+		return "Waits for a free agent slot"
+	}
+	return fmt.Sprintf("Waits for a free agent slot, %d ahead", ahead)
 }
 
 // MonthlyBudgetSpent compares the model cost of this month with the
@@ -518,7 +637,7 @@ func (a *Activities) PreviewInputs(ctx context.Context, fullName string) (guidan
 
 // MarkStarted sets the round running and shows it on GitHub (§7.2 step 2).
 func (a *Activities) MarkStarted(ctx context.Context, roundID uuid.UUID) error {
-	if _, err := a.Pool.Exec(ctx, `UPDATE rounds SET status = 'running', started_at = coalesce(started_at, now()) WHERE id = $1 AND status = 'queued'`, roundID); err != nil {
+	if _, err := a.Pool.Exec(ctx, `UPDATE rounds SET status = 'running', waits_for = '', started_at = coalesce(started_at, now()) WHERE id = $1 AND status = 'queued'`, roundID); err != nil {
 		return err
 	}
 	return a.Publisher.MarkStarted(ctx, roundID)
@@ -532,16 +651,26 @@ type Finish struct {
 	Reason  string    `json:"reason"`
 }
 
-// FinishRound records the end of a round and publishes its state.
+// FinishRound records the end of a round and publishes its state. A round
+// that never started and ends cancelled or skipped only settles its check:
+// the summary keeps the last round that ran.
 func (a *Activities) FinishRound(ctx context.Context, f Finish) error {
 	// A cancel reason that the PRReview workflow stored wins; a cancel
 	// without one came from the Temporal CLI.
-	if _, err := a.Pool.Exec(ctx, `UPDATE rounds SET status = $2, failure_reason = CASE WHEN $2 = 'cancelled' AND cancelled_by <> '' THEN cancelled_by ELSE $3 END,
-		finished_at = now() WHERE id = $1 AND status NOT IN ('done', 'failed', 'cancelled', 'budget_exceeded')`, f.RoundID, f.Status, f.Reason); err != nil {
+	if _, err := a.Pool.Exec(ctx, `UPDATE rounds SET status = $2, waits_for = '', failure_reason = CASE WHEN $2 = 'cancelled' AND cancelled_by <> '' THEN cancelled_by ELSE $3 END,
+		finished_at = now() WHERE id = $1 AND status NOT IN ('done', 'failed', 'cancelled', 'budget_exceeded', 'skipped')`, f.RoundID, f.Status, f.Reason); err != nil {
 		return err
 	}
 	if _, err := a.Pool.Exec(ctx, `UPDATE agent_runs SET cancel_requested = true WHERE id = (SELECT agent_run_id FROM rounds WHERE id = $1) AND status IN ('queued', 'running')`, f.RoundID); err != nil {
 		return err
+	}
+	var status string
+	var started bool
+	if err := a.Pool.QueryRow(ctx, `SELECT status, started_at IS NOT NULL FROM rounds WHERE id = $1`, f.RoundID).Scan(&status, &started); err != nil {
+		return err
+	}
+	if !started && (status == "cancelled" || status == "skipped") {
+		return a.Publisher.Settle(ctx, f.RoundID)
 	}
 	_, err := a.Publisher.Publish(ctx, f.RoundID)
 	return err

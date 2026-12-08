@@ -790,6 +790,10 @@ export type RoundBody = {
      */
     unchecked?: Array<string>;
     verdict?: string;
+    /**
+     * What a queued round waits for
+     */
+    waits_for?: string;
 };
 
 export type RoundSummary = {
@@ -802,6 +806,10 @@ export type RoundSummary = {
     status: string;
     trigger: string;
     verdict?: string;
+    /**
+     * What a queued round waits for
+     */
+    waits_for?: string;
 };
 
 export type RunBody = {
@@ -2567,7 +2575,7 @@ export type ListReviewsData = {
         /**
          * Status of the latest round
          */
-        round_status?: '' | 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+        round_status?: '' | 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'skipped';
     };
     url: '/api/v1/reviews';
 };

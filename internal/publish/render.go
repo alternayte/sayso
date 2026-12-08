@@ -49,7 +49,9 @@ func Code(s string) string {
 	return "`" + at.ReplaceAllString(s, "@"+wordJoiner+"$1") + "`"
 }
 
-// sha7 is the short form of a commit SHA.
+// Sha7 is the short form of a commit SHA.
+func Sha7(sha string) string { return sha7(sha) }
+
 func sha7(sha string) string {
 	if len(sha) > 7 {
 		return sha[:7]
@@ -62,8 +64,12 @@ func StatusLine(status, head, reason string, paused bool) string {
 	switch {
 	case paused:
 		return "Paused"
-	case status == "queued" || status == "running" || status == "publishing":
+	case status == "queued":
+		return "Review of " + sha7(head) + " queued"
+	case status == "running" || status == "publishing":
 		return "Reviewing " + sha7(head) + "…"
+	case status == "skipped":
+		return "No review of " + sha7(head) + ": " + Safe(reason)
 	case status == "done":
 		return "Reviewed " + sha7(head)
 	case status == "cancelled":
@@ -98,6 +104,10 @@ type Summary struct {
 	ToolLimitStages []string
 	// Unchecked are open findings that the round did not check.
 	Unchecked []findings.Finding
+	// Live are the Now, Next and Last lines of the review.
+	Live []string
+	// Commits are the commits since the last round.
+	Commits *Commits
 }
 
 var verdictText = map[string]string{
@@ -146,6 +156,9 @@ func RenderSummary(s Summary) string {
 	var b strings.Builder
 	b.WriteString(SummaryMarker + "\n")
 	b.WriteString("**Sayso** · " + StatusLine(s.Status, s.HeadSHA, s.Reason, s.Paused) + "\n\n")
+	if len(s.Live) > 0 {
+		b.WriteString(strings.Join(s.Live, "\n") + "\n\n")
+	}
 	if s.Status == "failed" && strings.HasPrefix(s.Reason, "no_model_target") && s.ModelsURL != "" {
 		b.WriteString("Give the profile a model target in [Settings → Models](" + s.ModelsURL + "), then run `/sayso review`.\n\n")
 	}
@@ -229,6 +242,9 @@ func RenderSummary(s Summary) string {
 	if len(lines) > 0 {
 		b.WriteString("**Since last review**\n\n" + strings.Join(lines, "\n") + "\n\n")
 	}
+	if c := s.Commits; c != nil && len(c.List) > 0 {
+		b.WriteString("**Commits since the last round**\n\n" + RenderCommits(*c) + "\n\n")
+	}
 	b.WriteString("---\n")
 	var foot []string
 	if s.RoundURL != "" {
@@ -293,6 +309,8 @@ type Check struct {
 // Conclusion maps a round to a check conclusion (§10.4).
 func Conclusion(mode, status, verdict string) string {
 	switch {
+	case status == "skipped":
+		return "skipped"
 	case status == "cancelled" || status == "failed" || status == "budget_exceeded":
 		return "neutral"
 	case verdict == findings.VerdictBlocking && mode == "gate":
@@ -371,6 +389,8 @@ func RenderCheck(mode, status, verdict, reason string, a *runner.Assessment, lim
 		c.Summary = b.String()
 	case "budget_exceeded":
 		c.Title, c.Summary = "Review stopped: budget spent", "The round budget is spent. Raise the budget of the profile or run `/sayso review`."
+	case "skipped":
+		c.Title, c.Summary = "Review skipped", "Sayso did not review this commit: "+Safe(reason)+"."
 	case "cancelled":
 		// Sayso writes this reason ("Cancelled by @login"); it is not agent text.
 		c.Title, c.Summary = reason, reason

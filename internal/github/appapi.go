@@ -294,6 +294,29 @@ func (c *Client) MergeBase(ctx context.Context, token string, inst int64, fullNa
 	return out.MergeBase.SHA, nil
 }
 
+// Commit is one commit of a compare, oldest first.
+type Commit struct {
+	SHA    string `json:"sha"`
+	Author *User  `json:"author"`
+	Commit struct {
+		Message string `json:"message"`
+		Author  struct {
+			Name string `json:"name"`
+		} `json:"author"`
+	} `json:"commit"`
+}
+
+// CompareCommits returns the commits that head has and base does not,
+// oldest first. GitHub returns at most 250.
+func (c *Client) CompareCommits(ctx context.Context, token string, inst int64, fullName, base, head string) ([]Commit, error) {
+	var out struct {
+		Commits []Commit `json:"commits"`
+	}
+	path := fmt.Sprintf("/repos/%s/compare/%s...%s?per_page=100", fullName, url.PathEscape(base), url.PathEscape(head))
+	err := c.call(ctx, call{method: http.MethodGet, path: path, auth: "Bearer " + token, out: &out, inst: inst})
+	return out.Commits, err
+}
+
 // ReviewComment is a pull request review comment.
 type ReviewComment struct {
 	ID        int64  `json:"id"`

@@ -45,6 +45,7 @@ type RoundSummary struct {
 	Verdict    string     `json:"verdict,omitempty"`
 	Risk       string     `json:"risk,omitempty"`
 	Reason     string     `json:"reason,omitempty"`
+	WaitsFor   string     `json:"waits_for,omitempty" doc:"What a queued round waits for"`
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at"`
 }
@@ -174,14 +175,14 @@ func (a *API) webURL(ctx context.Context) string {
 // roundStatuses maps a round status filter to the stored statuses.
 var roundStatuses = map[string][]string{
 	"queued": {"queued"}, "running": {"running", "publishing"}, "done": {"done"},
-	"failed": {"failed", "budget_exceeded"}, "cancelled": {"cancelled"},
+	"failed": {"failed", "budget_exceeded"}, "cancelled": {"cancelled"}, "skipped": {"skipped"},
 }
 
-const roundCols = `ro.id::text, ro.head_sha, ro.trigger, ro.status, coalesce(ro.verdict, ''), coalesce(ro.risk, ''), ro.failure_reason, ro.created_at, ro.finished_at`
+const roundCols = `ro.id::text, ro.head_sha, ro.trigger, ro.status, coalesce(ro.verdict, ''), coalesce(ro.risk, ''), ro.failure_reason, ro.waits_for, ro.created_at, ro.finished_at`
 
 func scanRound(row pgx.Row, extra ...any) (RoundSummary, error) {
 	var r RoundSummary
-	err := row.Scan(append([]any{&r.ID, &r.HeadSHA, &r.Trigger, &r.Status, &r.Verdict, &r.Risk, &r.Reason, &r.CreatedAt, &r.FinishedAt}, extra...)...)
+	err := row.Scan(append([]any{&r.ID, &r.HeadSHA, &r.Trigger, &r.Status, &r.Verdict, &r.Risk, &r.Reason, &r.WaitsFor, &r.CreatedAt, &r.FinishedAt}, extra...)...)
 	return r, err
 }
 
@@ -216,7 +217,7 @@ func (a *API) Register(api huma.API, view, edit map[string]any, actor func(conte
 		func(ctx context.Context, in *struct {
 			Repository  string `query:"repository" doc:"owner/name"`
 			State       string `query:"state" enum:",open,paused,closed,merged"`
-			RoundStatus string `query:"round_status" enum:",queued,running,done,failed,cancelled" doc:"Status of the latest round"`
+			RoundStatus string `query:"round_status" enum:",queued,running,done,failed,cancelled,skipped" doc:"Status of the latest round"`
 		}) (*struct{ Body []ReviewItem }, error) {
 			statuses := roundStatuses[in.RoundStatus]
 			if statuses == nil {

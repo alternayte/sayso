@@ -2714,6 +2714,10 @@
           },
           "verdict": {
             "type": "string"
+          },
+          "waits_for": {
+            "description": "What a queued round waits for",
+            "type": "string"
           }
         },
         "required": [
@@ -2765,6 +2769,10 @@
             "type": "string"
           },
           "verdict": {
+            "type": "string"
+          },
+          "waits_for": {
+            "description": "What a queued round waits for",
             "type": "string"
           }
         },
@@ -6102,7 +6110,8 @@
                 "running",
                 "done",
                 "failed",
-                "cancelled"
+                "cancelled",
+                "skipped"
               ],
               "type": "string"
             }

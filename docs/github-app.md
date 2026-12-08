@@ -67,6 +67,18 @@ GitHub sends `installation` and `installation_repositories` events to every App.
 
 The debounce time is the `debounce_seconds` setting (default 90). A command and a check rerun skip it.
 
+## What the pull request shows
+
+The `Sayso` check run on the head commit shows the state of the round:
+
+- `queued` when the head update arrives. The title says what the round waits for: the end of the debounce, a running reply or fix run, or a free agent run slot with the number of runs ahead.
+- `in_progress` while the agent run runs.
+- `completed` with the outcome. A newer push ends a queued round with "Superseded by" and the new commit. A round that a draft, the `sayso:skip` label, a pause or the monthly budget stops at its start ends as `skipped`.
+
+The summary comment has "Now" and "Next" lines. "Now" names the running round or the running reply or fix run. "Next" names the queued round and the queued runs. A failed reply or fix run adds a "Last" line with the reason and a link to the run page. When a comment started the run, Sayso also replies to that comment.
+
+Each fix commit ends with two git trailers: `Sayso-Fix` names the finding, and `Sayso-Run` links the run page. The summary of a round lists the commits since the last round, with their author and their cause from the `Sayso-Fix` and `Factoree-Cause` trailers.
+
 ## Webhook ingress
 
 Sayso checks the `X-Hub-Signature-256` header with the webhook secret before it parses a delivery. A wrong signature gets 401 and an audit entry. Sayso handles each delivery ID once.

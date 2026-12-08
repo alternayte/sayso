@@ -202,25 +202,39 @@ func TestSCN_LIFE_002_DebounceAndSupersede(t *testing.T) {
 		return runnertest.Answer{Result: lookGood()}
 	}, map[string]any{"debounce_seconds": 3})
 	pr := e.open(t, "acme/payments")
-	// Three pushes 1 s apart: one round, 3 s after the last push.
+	// Three pushes 1 s apart: each head shows a queued check at once, a
+	// newer push supersedes the waiting round of the open and of each
+	// earlier push, and one round runs 3 s after the last push (issue #33).
 	var last time.Time
+	var heads []string
 	for i := 0; i < 3; i++ {
 		time.Sleep(time.Second)
 		if _, code := e.GitHub.Push("acme/payments", pr.Number, false); code != http.StatusOK {
 			t.Fatalf("push: %d", code)
 		}
 		last = time.Now()
+		head := e.head(pr.Number)
+		heads = append(heads, head)
+		waitFor(t, 5*time.Second, "a queued check on the new head", func() bool {
+			c := e.check(head)
+			return c.Status == "queued" && strings.HasPrefix(c.Title, "Review starts at ") && strings.HasSuffix(c.Title, "after the 3 s debounce")
+		})
 	}
 	waitFor(t, 60*time.Second, "a running round", func() bool { return e.rounds(t, "acme/payments", pr.Number, "running") == 1 })
-	var created time.Time
-	if err := e.Deps.Pool.QueryRow(context.Background(), `SELECT ro.created_at FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id WHERE rv.pr_number = $1`, pr.Number).Scan(&created); err != nil {
+	var started time.Time
+	if err := e.Deps.Pool.QueryRow(context.Background(), `SELECT ro.started_at FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id WHERE rv.pr_number = $1 AND ro.status = 'running'`, pr.Number).Scan(&started); err != nil {
 		t.Fatal(err)
 	}
-	if d := created.Sub(last); d < 3*time.Second-300*time.Millisecond {
+	if d := started.Sub(last); d < 3*time.Second-300*time.Millisecond {
 		t.Fatalf("the round started %s after the last push", d)
 	}
-	if n := e.rounds(t, "acme/payments", pr.Number, ""); n != 1 {
-		t.Fatalf("rounds after three pushes: %d", n)
+	if n := e.Count(t, `SELECT count(*) FROM rounds WHERE status = 'cancelled' AND failure_reason LIKE 'Superseded by %' AND started_at IS NULL`); n != 3 {
+		t.Fatalf("superseded rounds after three pushes: %d", n)
+	}
+	for _, h := range heads[:2] {
+		if c := e.check(h); c.Conclusion != "neutral" || !strings.HasPrefix(c.Title, "Superseded by ") {
+			t.Fatalf("check of superseded head %s: %+v", h[:7], c)
+		}
 	}
 	waitFor(t, 30*time.Second, "the agent run", func() bool { return len(e.sr.Started()) == 1 })
 	first := e.sr.Started()[0]
@@ -238,7 +252,7 @@ func TestSCN_LIFE_002_DebounceAndSupersede(t *testing.T) {
 		t.Fatalf("push: %d", code)
 	}
 	waitFor(t, 60*time.Second, "a cancelled and a done round", func() bool {
-		return e.rounds(t, "acme/payments", pr.Number, "cancelled") == 1 && e.rounds(t, "acme/payments", pr.Number, "done") == 1
+		return e.rounds(t, "acme/payments", pr.Number, "cancelled") == 4 && e.rounds(t, "acme/payments", pr.Number, "done") == 1
 	})
 	if !slices.Contains(e.sr.Stopped(), first) {
 		t.Fatalf("the first agent run was not stopped: %v", e.sr.Stopped())
@@ -428,3 +442,14 @@ func record(t *testing.T, e *apptest.Env, dir string, since time.Time) {
 }
 
 func (e *env) head(n int) string { return e.GitHub.Pull("acme/payments", n).HeadSHA }
+
+// check is the newest Sayso check run on a head.
+func (e *env) check(head string) fakegh.CheckRun {
+	var out fakegh.CheckRun
+	for _, c := range e.GitHub.CheckRuns() {
+		if c.HeadSHA == head {
+			out = c
+		}
+	}
+	return out
+}
