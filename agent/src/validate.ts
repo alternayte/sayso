@@ -31,6 +31,8 @@ export interface FindingInput {
 export interface HeadFiles {
   /** lines returns the lines of a file at the head commit, or undefined when it does not exist. */
   lines(path: string): string[] | undefined;
+  /** inSubmodule reports whether path lies inside a checked-out git submodule. */
+  inSubmodule?(path: string): boolean;
 }
 
 export interface FindingContext {
@@ -74,6 +76,8 @@ export function validateFinding(
   if (f.evidence.kind === "test" && !f.evidence.test_path)
     return "evidence kind test needs test_path";
   if (!f.evidence.detail.trim()) return "evidence detail is required";
+  if (ctx.head.inSubmodule?.(f.path))
+    return `path ${f.path} is inside a git submodule; anchor the finding on the caller or .gitmodules in this repository`;
   const lines = ctx.head.lines(f.path);
   if (!lines) return `path ${f.path} does not exist at the head commit`;
   if (

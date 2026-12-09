@@ -110,7 +110,7 @@ If one secret does not open with the old key, the rekey changes nothing and fail
 
 ## Package feeds
 
-Private package feeds use `proxy` mode by default. The package proxy at `/pkg/<feed>` adds the credential on the API side. It accepts only `GET`, `HEAD` and the git upload-pack calls, so an agent run cannot publish a package or push through it.
+Private package feeds use `proxy` mode by default. The package proxy at `/pkg/<feed>` adds the credential on the API side. It accepts only `GET`, `HEAD` and the git upload-pack calls, so an agent run cannot publish a package or push through it. When a repository has `.gitmodules`, the agent checks out submodules over HTTP or HTTPS only, disables git hooks and sends listed GitHub submodules through the `github` feed proxy without writing tokens to `.git/config`.
 
 `inject` mode gives the feed credential to agent runs. Use it only for a feed or tool that cannot use the proxy. The UI asks for a confirmation, marks the feed "Credential exposed to agent runs" and writes an audit entry. Use read-only, short-lived tokens for inject-mode feeds.
 
