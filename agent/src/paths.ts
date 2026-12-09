@@ -1,10 +1,11 @@
-import { lstatSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import {
   basename,
   dirname,
   isAbsolute,
   join,
+  normalize,
   relative,
   resolve,
   sep,
@@ -82,4 +83,23 @@ export function testFiles(headDir: string, maxBytes: number): string[] {
   };
   walk(dir);
   return out;
+}
+
+/**
+ * isSubmodulePath reports whether relPath lies inside a nested git repository
+ * (such as an initialized git submodule) below root.
+ */
+export function isSubmodulePath(root: string, relPath: string): boolean {
+  const clean = normalize(relPath).replace(/^\/+/, "");
+  if (!clean || clean === "." || clean.startsWith("..")) return false;
+  const rootAbs = resolve(root);
+  const full = resolve(rootAbs, clean);
+  if (!inside(full, rootAbs)) return false;
+  let cur =
+    existsSync(full) && lstatSync(full).isDirectory() ? full : dirname(full);
+  while (cur !== rootAbs && cur.startsWith(rootAbs + sep)) {
+    if (existsSync(join(cur, ".git"))) return true;
+    cur = dirname(cur);
+  }
+  return false;
 }

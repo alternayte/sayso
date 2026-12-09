@@ -27,13 +27,47 @@ export const feedFiles = [
 ];
 
 /** credentialOf returns the user name and secret that a run sends to a feed URL. */
-function credentialOf(
+export function credentialOf(
   f: SpecFeed,
   token: string,
 ): { user: string; secret: string } {
   if (f.mode === "inject")
     return { user: f.username || "token", secret: f.credential ?? "" };
   return { user: "x-access-token", secret: token };
+}
+
+export function httpOrigin(
+  rawUrl: string | undefined,
+): { origin: string; hostname: string } | undefined {
+  if (!rawUrl) return undefined;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
+      return undefined;
+    return { origin: parsed.origin, hostname: parsed.hostname };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * gitHubInsteadOfPrefixes lists the Git URL prefixes that should route a
+ * repository through a github package feed, covering HTTPS, SSH and an
+ * alternate HTTP(S) clone host such as GitHub Enterprise.
+ */
+export function gitHubInsteadOfPrefixes(
+  repo: string,
+  cloneOrigin?: string,
+): string[] {
+  const prefixes = [
+    `https://github.com/${repo}`,
+    `git@github.com:${repo}`,
+    `ssh://git@github.com/${repo}`,
+  ];
+  if (cloneOrigin && cloneOrigin !== "https://github.com") {
+    prefixes.push(`${cloneOrigin}/${repo}`);
+  }
+  return prefixes;
 }
 
 function withAuth(u: string, user: string, secret: string): string {
@@ -59,9 +93,11 @@ export async function configureFeeds(
   token: string,
   head: string,
   emit: (e: NewEvent) => void,
+  cloneUrl?: string,
 ): Promise<NodeJS.ProcessEnv> {
   const env: NodeJS.ProcessEnv = {};
   if (feeds.length === 0) return env;
+  const clone = httpOrigin(cloneUrl);
   const home = homedir();
   const npmrc: string[] = [];
   const nugetSources: string[] = [];
@@ -110,12 +146,19 @@ export async function configureFeeds(
       case "github":
         for (const r of f.repos) {
           goprivate.push(`github.com/${r}`);
-          await run("git", [
-            "config",
-            "--global",
-            `url.${withAuth(`${base}/${r}`, user, secret)}.insteadOf`,
-            `https://github.com/${r}`,
-          ]);
+          if (clone && clone.hostname !== "github.com") {
+            goprivate.push(`${clone.hostname}/${r}`);
+          }
+          const target = withAuth(`${base}/${r}`, user, secret);
+          for (const prefix of gitHubInsteadOfPrefixes(r, clone?.origin)) {
+            await run("git", [
+              "config",
+              "--global",
+              "--add",
+              `url.${target}.insteadOf`,
+              prefix,
+            ]);
+          }
         }
         break;
     }

@@ -273,7 +273,7 @@ export async function run(): Promise<number> {
     );
     const work = workDir();
     mkdirSync(work, { recursive: true });
-    const ws = await prepare(spec, work);
+    const ws = await prepare(spec, work, token, (e) => events.emit(e));
     const outcome = await stages(spec, ws, token, events, abort.signal);
     clearTimeout(deadline);
     await uploadArtifacts(api, ws.head, work);
@@ -458,12 +458,17 @@ async function stages(
 
   try {
     if (spec.kind === "round") {
-      let note: string | undefined;
+      environment = [...ws.submoduleSteps];
+      const notes: string[] = ws.submoduleNote ? [ws.submoduleNote] : [];
       if (spec.execution) {
         Object.assign(
           process.env,
-          await configureFeeds(spec.feeds, token, ws.head, (e) =>
-            events.emit(e),
+          await configureFeeds(
+            spec.feeds,
+            token,
+            ws.head,
+            (e) => events.emit(e),
+            spec.repository.clone_url,
           ),
         );
         const prepared = await prepareEnvironment(
@@ -472,10 +477,11 @@ async function stages(
           spec.limits.setup_timeout_seconds || 600,
           (e) => events.emit(e),
         );
-        environment = prepared.steps;
-        note = prepared.note;
+        environment.push(...prepared.steps);
+        if (prepared.note) notes.push(prepared.note);
         Object.assign(process.env, prepared.env);
       }
+      const note = notes.length ? notes.join("\n") : undefined;
       const diff = await diffStat(ws, spec.base_sha, spec.head_sha);
       const missing = await runOne("review", reviewInput(spec, diff, note));
       if (missing) return missing;
@@ -514,7 +520,7 @@ async function stages(
       result.reply = collector.reply;
     } else if (spec.kind === "fix") {
       const ids = spec.fix!.findings.map((t) => t.finding.id);
-      const dir = await addTree(ws, "fix", spec.head_sha);
+      const dir = await addTree(ws, "fix", spec.head_sha, spec, token);
       const missing = await runOne("fix", fixInput(spec, dir), [], {
         ids,
         dir,
@@ -551,7 +557,7 @@ async function stages(
         });
         // Apply the kept patches again on a clean tree: a patch that needs
         // a dropped one no longer applies.
-        await resetTree(dir, spec.head_sha);
+        await resetTree(dir, spec.head_sha, spec, token);
         kept = kept.filter((p) => {
           const err = applyPatch(dir, p.diff, false);
           if (err)

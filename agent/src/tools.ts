@@ -8,6 +8,7 @@ import type {
 } from "@mariozechner/pi-coding-agent";
 import { Type } from "typebox";
 import type { NewEvent } from "./api.js";
+import { inside, isSubmodulePath } from "./paths.js";
 import type {
   Assessment,
   Finding,
@@ -33,11 +34,15 @@ import {
 /** headFiles reads files of a worktree, inside it only. */
 export function headFiles(root: string): HeadFiles {
   return {
+    inSubmodule(path: string) {
+      return isSubmodulePath(root, path);
+    },
     lines(path: string) {
       const p = normalize(path).replace(/^\/+/, "");
-      if (p.startsWith("..")) return undefined;
+      if (p.startsWith("..") || isSubmodulePath(root, p)) return undefined;
       const full = join(root, p);
-      if (!existsSync(full) || !statSync(full).isFile()) return undefined;
+      if (!inside(full, root) || !existsSync(full) || !statSync(full).isFile())
+        return undefined;
       return readFileSync(full, "utf8").replace(/\n$/, "").split("\n");
     },
   };
@@ -412,12 +417,27 @@ export function saysoTools(ctx: ToolsContext): ExtensionFactory {
   };
 }
 
+function diffTargetPaths(diff: string): string[] {
+  const paths: string[] = [];
+  for (const line of diff.split("\n")) {
+    const match = line.match(/^(?:---|\+\+\+) ([^\t\r\n]+)/);
+    const unquoted = match?.[1]?.trim().replace(/^"(.*)"$/, "$1");
+    if (!unquoted || unquoted === "/dev/null") continue;
+    paths.push(unquoted.replace(/^[ab]\//, ""));
+  }
+  return paths;
+}
+
 /** applyPatch checks or applies a diff in a tree; it returns the git error. */
 export function applyPatch(
   dir: string,
   diff: string,
   check: boolean,
 ): string | undefined {
+  for (const p of diffTargetPaths(diff)) {
+    if (isSubmodulePath(dir, p))
+      return `path ${p} is inside a git submodule; change this repository instead`;
+  }
   try {
     execFileSync("git", ["apply", ...(check ? ["--check"] : []), "-"], {
       cwd: dir,
