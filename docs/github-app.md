@@ -65,7 +65,7 @@ GitHub sends `installation` and `installation_repositories` events to every App.
 | `pull_request_review_thread` resolved or unresolved | Updates the finding status. |
 | `check_run` rerequested on the `sayso` check | Starts a round now. |
 
-The debounce time is the `debounce_seconds` setting (default 90). A command and a check rerun skip it.
+The debounce time is the `debounce_seconds` setting (default 90). A command and a check rerun skip it. A head commit with a `Factoree-Run` trailer in its last paragraph also skips it. The trailer changes the wait only. It gives no trust and no permission.
 
 ## What the pull request shows
 

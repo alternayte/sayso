@@ -85,7 +85,13 @@ func (f *Fake) getCommit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sha": sha, "tree": map[string]any{"sha": "base:" + sha}})
+	tree, err := f.git(repo.dir, "rev-parse", sha+"^{tree}")
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
+		return
+	}
+	msg, _ := f.git(repo.dir, "log", "-1", "--format=%B", sha)
+	writeJSON(w, http.StatusOK, map[string]any{"sha": sha, "message": msg, "tree": map[string]any{"sha": strings.TrimSpace(tree)}})
 }
 
 func (f *Fake) createTree(w http.ResponseWriter, r *http.Request) {
@@ -100,12 +106,7 @@ func (f *Fake) createTree(w http.ResponseWriter, r *http.Request) {
 		} `json:"tree"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
-	base, ok := strings.CutPrefix(in.BaseTree, "base:")
-	if !ok {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "base_tree is not a tree of this fake"})
-		return
-	}
-	t := pendingTree{base: base, files: map[string]string{}}
+	t := pendingTree{base: in.BaseTree, files: map[string]string{}}
 	for _, e := range in.Tree {
 		t.files[e.Path] = e.Content
 	}
@@ -134,11 +135,17 @@ func (f *Fake) createCommit(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	repo := f.repoOf(r)
 	t, ok := f.pub.trees[in.Tree]
-	if repo == nil || !ok || len(in.Parents) != 1 || in.Parents[0] != t.base {
+	if repo == nil || !ok || len(in.Parents) != 1 {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "tree or parents are invalid"})
 		return
 	}
-	sha, err := f.commit(repo, "fake-git-data", t.base, t.files, in.Message)
+	// The fake builds the new tree on the parent, so the base tree must be
+	// the tree of the parent.
+	if parentTree, err := f.git(repo.dir, "rev-parse", in.Parents[0]+"^{tree}"); err != nil || strings.TrimSpace(parentTree) != t.base {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "base_tree is not the tree of the parent"})
+		return
+	}
+	sha, err := f.commit(repo, "fake-git-data", in.Parents[0], t.files, in.Message)
 	if err == nil {
 		_, err = f.git(repo.dir, "branch", "-D", "fake-git-data")
 	}

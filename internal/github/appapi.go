@@ -306,6 +306,25 @@ type Commit struct {
 	} `json:"commit"`
 }
 
+// GitCommit is a commit as the Git Data API returns it.
+type GitCommit struct {
+	SHA     string `json:"sha"`
+	Message string `json:"message"`
+	Tree    struct {
+		SHA string `json:"sha"`
+	} `json:"tree"`
+}
+
+// GetCommit reads the message and the tree of a commit.
+func (c *Client) GetCommit(ctx context.Context, token string, inst int64, fullName, sha string) (*GitCommit, error) {
+	var out GitCommit
+	path := fmt.Sprintf("/repos/%s/git/commits/%s", fullName, url.PathEscape(sha))
+	if err := c.call(ctx, call{method: http.MethodGet, path: path, auth: "Bearer " + token, out: &out, inst: inst, prio: High}); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // CompareCommits returns the commits that head has and base does not,
 // oldest first. GitHub returns at most 250.
 func (c *Client) CompareCommits(ctx context.Context, token string, inst int64, fullName, base, head string) ([]Commit, error) {

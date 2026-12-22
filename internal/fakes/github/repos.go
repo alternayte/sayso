@@ -181,6 +181,8 @@ type PullOptions struct {
 	Head   string
 	Title  string
 	Body   string
+	// Message of the head commit; the title when empty.
+	Message string
 	// Files of the head commit; an empty content deletes a file.
 	Files map[string]string
 }
@@ -209,7 +211,11 @@ func (f *Fake) OpenPull(repo string, o PullOptions) *Pull {
 	if err != nil {
 		panic(err)
 	}
-	head, err := f.commit(r, ref, base, files, title)
+	msg := o.Message
+	if msg == "" {
+		msg = title
+	}
+	head, err := f.commit(r, ref, base, files, msg)
 	if err != nil {
 		panic(err)
 	}
@@ -240,6 +246,12 @@ func (f *Fake) Push(repo string, number int, forced bool) (string, int) {
 
 // PushFiles pushes a commit with files to a pull request and sends synchronize.
 func (f *Fake) PushFiles(repo string, number int, forced bool, files map[string]string) (string, int) {
+	return f.PushMessage(repo, number, forced, "Update", files)
+}
+
+// PushMessage pushes a commit with a message and files to a pull request
+// and sends synchronize.
+func (f *Fake) PushMessage(repo string, number int, forced bool, message string, files map[string]string) (string, int) {
 	f.mu.Lock()
 	r := f.repos[repo]
 	p := r.Pulls[number]
@@ -251,7 +263,7 @@ func (f *Fake) PushFiles(repo string, number int, forced bool, files map[string]
 	if files == nil {
 		files = map[string]string{fmt.Sprintf("CHANGES-%d.md", number): fmt.Sprintf("Change %d at %s\n", number, before[:7])}
 	}
-	after, err := f.commit(r, p.HeadRef, from, files, "Update")
+	after, err := f.commit(r, p.HeadRef, from, files, message)
 	if err != nil {
 		f.mu.Unlock()
 		panic(err)
