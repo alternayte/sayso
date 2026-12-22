@@ -327,7 +327,7 @@ func (a *Activities) HandleCommand(ctx context.Context, in CommentInput) (Comman
 		if err != nil {
 			return out, err
 		}
-		if pr.Head.Repo == nil || pr.Head.Repo.ID != p.repoGitHubID {
+		if pr.FromFork(p.repoGitHubID) {
 			return refuse("/sayso fix works only for a branch in this repository, and this pull request comes from a fork")
 		}
 		if pr.User.Type == "Bot" {

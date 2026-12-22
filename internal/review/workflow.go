@@ -245,7 +245,7 @@ func PRReview(ctx workflow.Context, st State) error {
 	// debounceOf is the wait of a head update: none when its head commit
 	// has a Factoree-Run trailer.
 	debounceOf := func(s signals.Signal) time.Duration {
-		if !factoreeRun {
+		if !factoreeRun || wait == 0 {
 			return wait
 		}
 		var skip bool

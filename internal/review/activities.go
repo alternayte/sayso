@@ -905,7 +905,7 @@ func (a *Activities) HasFactoreeRun(ctx context.Context, in HeadInput) (bool, er
 		slog.WarnContext(ctx, "read head commit", "error", err)
 		return false, nil
 	}
-	if pr.Head.Repo == nil || pr.Head.Repo.ID != repoGitHubID {
+	if pr.FromFork(repoGitHubID) {
 		return false, nil
 	}
 	head := in.HeadSHA

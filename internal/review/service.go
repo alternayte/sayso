@@ -109,9 +109,11 @@ func (a *ServiceAPI) roundResult(ctx context.Context, roundID uuid.UUID, mode st
 		WITH me AS (SELECT review_id, created_at FROM rounds WHERE id = $1),
 		cutoff AS (SELECT coalesce((SELECT min(r.created_at) FROM rounds r, me WHERE r.review_id = me.review_id AND r.created_at > me.created_at), now()) AS at)
 		SELECT f.id,
-			coalesce((SELECT CASE WHEN e.type IN ('raised', 'reopened') THEN 'open' ELSE e.type END FROM finding_events e, cutoff
-				WHERE e.finding_id = f.id AND e.at <= cutoff.at AND e.type IN ('raised', 'reopened', 'fixed', 'withdrawn', 'dismissed', 'conceded', 'resolved_by_human')
-				ORDER BY e.at DESC LIMIT 1), f.status),
+			coalesce((SELECT CASE WHEN e.type IN ('raised', 'reopened') THEN 'open' ELSE e.type END
+				FROM finding_events e LEFT JOIN rounds er ON er.id = e.round_id, me, cutoff
+				WHERE e.finding_id = f.id AND e.type IN ('raised', 'reopened', 'fixed', 'withdrawn', 'dismissed', 'conceded', 'resolved_by_human')
+					AND (er.created_at <= me.created_at OR (e.round_id IS NULL AND e.at <= cutoff.at))
+				ORDER BY e.at DESC, e.id DESC LIMIT 1), f.status),
 			EXISTS (SELECT 1 FROM finding_events e WHERE e.finding_id = f.id AND e.round_id = $1 AND f.first_round_id <> $1
 				AND e.type IN ('fixed', 'withdrawn', 'dismissed', 'conceded', 'resolved_by_human'))
 		FROM findings f JOIN rounds fr ON fr.id = f.first_round_id, me
@@ -148,8 +150,11 @@ func (a *ServiceAPI) roundResult(ctx context.Context, roundID uuid.UUID, mode st
 				continue
 			}
 			if st.status != f.Status {
+				// A close clears the stored mark; the mark of a finding that
+				// was open then follows the blocking rule and the verdict.
 				f.Status = st.status
-				f.Blocking = f.Blocking && st.status == findings.StatusOpen
+				f.Blocking = st.status == findings.StatusOpen && out.Verdict == findings.VerdictBlocking && !f.PreExisting &&
+					findings.Blocking(f.Severity, f.Evidence.Kind, f.Challenge, true)
 			}
 			out.Findings = append(out.Findings, serviceFinding(f))
 		}

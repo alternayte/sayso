@@ -261,19 +261,22 @@ func Reconcile(ctx context.Context, tx pgx.Tx, in Input) (Outcome, error) {
 			// A repeat of an open finding updates it; no new comment. A
 			// repeat with its own challenge sets the marks from it. A repeat
 			// with no challenge cannot clear or raise the blocking mark: a
-			// blocking finding keeps its severity and evidence, and the mark
-			// comes from the stored challenge, so an overlay that turns
+			// challenged finding keeps its severity and evidence, and the
+			// mark comes from the stored challenge, so an overlay that turns
 			// blocking off and on again restores it (issue #41).
 			checked[target.ID] = true
 			target.Path, target.StartLine, target.EndLine = NormalizePath(c.Path), c.StartLine, c.EndLine
 			switch {
 			case c.Challenge != nil:
 				target.Severity, target.Evidence, target.Challenge, target.Blocking, target.PreExisting = c.Severity, c.Evidence, c.Challenge, blocking, c.PreExisting
-			case target.Blocking:
+			case target.Challenge != nil:
+				// The challenged severity and evidence stay; the mark follows
+				// them and the overlay.
 				target.Blocking = Blocking(target.Severity, target.Evidence.Kind, target.Challenge, in.Block) && !target.PreExisting
 			default:
-				target.Severity, target.Evidence = c.Severity, c.Evidence
-				target.Blocking = Blocking(target.Severity, target.Evidence.Kind, target.Challenge, in.Block) && !target.PreExisting
+				// Never challenged: the repeat updates severity and evidence,
+				// and nothing blocks without a challenge.
+				target.Severity, target.Evidence, target.Blocking = c.Severity, c.Evidence, false
 			}
 			ev, _ := json.Marshal(target.Evidence)
 			var ch []byte

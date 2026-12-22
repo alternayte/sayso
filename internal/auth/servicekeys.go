@@ -170,7 +170,7 @@ func (s *Service) registerServiceKeys(api huma.API) {
 			if _, err := tx.Exec(ctx, `INSERT INTO service_keys (id, name, key_hash, prefix, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6)`,
 				id, name, hashToken(key), key[:len(ServiceKeyPrefix)+4], actor.Login, s.Now()); err != nil {
 				var pgErr *pgconn.PgError
-				if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "service_keys_active_name" {
 					return huma.Error409Conflict("an active key has this name")
 				}
 				return err
