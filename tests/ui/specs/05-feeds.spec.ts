@@ -66,6 +66,7 @@ test("SCN-PKG-004 inject mode needs a confirmation, shows the warning on the fee
     sql(
       `SELECT array_to_string(feeds, ',') FROM repositories WHERE full_name = 'acme/payments'`,
     ),
-  ).toBe("acme-npm");
+    // The public registry feeds come first on every repository.
+  ).toBe("npmjs,go-proxy,nuget-org,acme-npm");
   expect(await page.content()).not.toContain("s3cr3t-ui-feed-token");
 });

@@ -140,12 +140,15 @@ export function PromptPreview({ repository }: { repository: string }) {
   });
   return (
     <div className="grid gap-3">
-      <Segmented
-        label={t("guidance.preview.stage")}
-        options={stages.map((s) => ({ value: s, label: s }))}
-        value={stage}
-        onChange={setStage}
-      />
+      {/* Seven stages do not fit a phone width; the row scrolls inside its own box. */}
+      <div className="min-w-0 max-w-full overflow-x-auto">
+        <Segmented
+          label={t("guidance.preview.stage")}
+          options={stages.map((s) => ({ value: s, label: s }))}
+          value={stage}
+          onChange={setStage}
+        />
+      </div>
       {repository === "" ? (
         <p className="t-hint">{t("guidance.preview.pick")}</p>
       ) : q.isPending ? (

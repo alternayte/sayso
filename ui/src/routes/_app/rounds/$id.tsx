@@ -110,7 +110,7 @@ const levelTone = { failure: "danger", warning: "warning", notice: undefined } a
 function Annotations({ items }: { items?: Annotation[] | null }) {
   if (!items?.length) return null;
   return (
-    <section aria-label={t("round.annotations")} className="grid gap-2 border-t border-hairline pt-4">
+    <section aria-label={t("round.annotations")} className="grid min-w-0 grid-cols-1 gap-2 border-t border-hairline pt-4">
       <h3 className="t-label">{t("round.annotations")}</h3>
       <ul className="grid gap-1.5 text-[13px]">
         {items.map((a) => (
@@ -365,13 +365,17 @@ function Round() {
                 <CardTitle>{t("round.output")}</CardTitle>
               </CardHeader>
               <div className="grid gap-4 p-4">
-                <section aria-label={t("round.output.summary")} className="grid gap-2">
+                <section aria-label={t("round.output.summary")} className="grid min-w-0 grid-cols-1 gap-2">
                   <h3 className="t-label">{t("round.output.summary")}</h3>
                   <SafeMarkdown text={q.data.preview.summary} />
                 </section>
                 <Annotations items={q.data.preview.annotations} />
                 {q.data.preview.comments.map((c) => (
-                  <section key={c.finding_id} aria-label={`${c.path}:${c.line}`} className="grid gap-2 border-t border-hairline pt-4">
+                  <section
+                    key={c.finding_id}
+                    aria-label={`${c.path}:${c.line}`}
+                    className="grid min-w-0 grid-cols-1 gap-2 border-t border-hairline pt-4"
+                  >
                     <h3 className="t-value text-ink">
                       {c.path}:{c.line}
                     </h3>
