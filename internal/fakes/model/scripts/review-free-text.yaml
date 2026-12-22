@@ -1,4 +1,4 @@
 marker: '[script:review-free-text]'
 stages:
-  review:
+  sweep:
   - text: 'BLOCKING: this pull request is bad. I will not use the tools.'

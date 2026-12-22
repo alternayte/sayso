@@ -107,6 +107,11 @@ replay:
 replay-record:
     SAYSO_RECORD_REPLAY="$PWD/tests/replay" go test -count=1 -timeout 30m -run 'TestSCN_(LIFE|FND|PUB)' ./internal/review/
 
+# Run the evaluation cases against a real model provider; not part of check (docs/operations.md)
+eval: images
+    mkdir -p "$(just _reports)"
+    SAYSO_EVAL_REPORT="$PWD/$(just _reports)/eval.jsonl" go test -tags e2e,eval -count=1 -timeout 3h -run '^TestEval$' ./internal/review/
+
 # The full gate
 ci: gen-check fmt-check lint test replay contract e2e k8s smoke
 

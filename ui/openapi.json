@@ -423,11 +423,15 @@
       "Challenge": {
         "additionalProperties": false,
         "properties": {
+          "duplicate_of": {
+            "type": "string"
+          },
           "outcome": {
             "enum": [
               "confirmed",
               "refuted",
-              "downgraded"
+              "downgraded",
+              "duplicate"
             ],
             "type": "string"
           },
@@ -1653,6 +1657,63 @@
         ],
         "type": "object"
       },
+      "Hypothesis": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "end_line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "H\u003cn\u003e",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "finding",
+              "dismissed",
+              "incomplete"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "start_line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "files",
+          "reason",
+          "outcome"
+        ],
+        "type": "object"
+      },
       "ImageBody": {
         "additionalProperties": false,
         "properties": {
@@ -2660,6 +2721,13 @@
           "head_sha": {
             "type": "string"
           },
+          "hypotheses": {
+            "description": "The suspected bugs of the plan stage and the outcome of each probe",
+            "items": {
+              "$ref": "#/components/schemas/Hypothesis"
+            },
+            "type": "array"
+          },
           "id": {
             "type": "string"
           },
@@ -2692,6 +2760,13 @@
           },
           "skill_ref": {
             "$ref": "#/components/schemas/SkillRef"
+          },
+          "stage_times": {
+            "description": "Start and end of each stage of the agent run, from its events",
+            "items": {
+              "$ref": "#/components/schemas/StageTime"
+            },
+            "type": "array"
           },
           "status": {
             "type": "string"
@@ -2727,6 +2802,8 @@
           "findings",
           "can_cancel",
           "signals",
+          "hypotheses",
+          "stage_times",
           "id",
           "head_sha",
           "trigger",
@@ -3323,6 +3400,33 @@
           "response_model",
           "checks",
           "at"
+        ],
+        "type": "object"
+      },
+      "StageTime": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "end": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "start",
+          "end",
+          "duration_ms"
         ],
         "type": "object"
       },
@@ -5971,9 +6075,12 @@
             "in": "query",
             "name": "stage",
             "schema": {
-              "default": "review",
+              "default": "sweep",
               "enum": [
-                "review",
+                "plan",
+                "probe",
+                "sweep",
+                "ledger",
                 "challenge",
                 "reply",
                 "fix",

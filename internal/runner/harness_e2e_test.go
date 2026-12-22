@@ -96,6 +96,7 @@ type runOpts struct {
 	beforeHead func()
 	feeds      []string
 	skael      *runner.Skael
+	parallel   int
 }
 
 type outcome struct {
@@ -159,7 +160,7 @@ func (h *harness) start(t *testing.T, o runOpts) outcome {
 		mcp = append(mcp, runner.SpecMCP{Name: m})
 	}
 	spec := runner.Spec{
-		Stages:      []string{"review", "challenge"},
+		Stages:      []string{runner.StagePlan, runner.StageProbe, runner.StageSweep, runner.StageLedger, runner.StageChallenge},
 		Repository:  runner.SpecRepository{FullName: o.repo, CloneURL: h.ghURL + "/" + o.repo + ".git", DefaultBranch: "main"},
 		BaseSHA:     pr.BaseSHA,
 		HeadSHA:     pr.HeadSHA,
@@ -172,9 +173,10 @@ func (h *harness) start(t *testing.T, o runOpts) outcome {
 		Extensions:  []runner.SpecExtension{},
 		Feeds:       sf,
 		Skael:       o.skael,
-		Limits:      runner.Limits{MaxFindings: o.maxFind, MaxToolCallsPerStage: o.maxCalls, TimeoutSeconds: int(o.timeout.Seconds()), SetupTimeoutSeconds: 300, ChallengeMinSeverity: o.threshold},
-		Prompts:     runner.Prompts{Repository: runner.PromptLayer{Version: "1", Text: "Use the script " + o.script + "."}},
-		Execution:   o.execution,
+		Limits: runner.Limits{MaxFindings: o.maxFind, MaxToolCallsPerStage: o.maxCalls, TimeoutSeconds: int(o.timeout.Seconds()), SetupTimeoutSeconds: 300, ChallengeMinSeverity: o.threshold,
+			MaxParallelSessions: o.parallel},
+		Prompts:   runner.Prompts{Repository: runner.PromptLayer{Version: "1", Text: "Use the script " + o.script + "."}},
+		Execution: o.execution,
 	}
 	nr := runner.NewRun{Kind: "round", RepositoryID: &repoID, Models: o.models, Spec: spec}
 	var round uuid.UUID

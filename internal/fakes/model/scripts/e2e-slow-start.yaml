@@ -1,6 +1,6 @@
 marker: '[script:e2e-slow-start]'
 stages:
-  review:
+  sweep:
   - delay_ms: 8000
     tools:
     - name: set_assessment

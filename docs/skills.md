@@ -148,12 +148,12 @@ execution: off
 | Key | Default | Rule |
 |---|---|---|
 | `skill` | `.agents/skills/pr-review/SKILL.md` | Path of the repository review skill. |
-| `profiles` | repository profiles | A map of stage (`review`, `challenge`, `reply`, `fix`) to profile. The profile must be in `allowed_profiles`. |
+| `profiles` | repository profiles | A map of profile key (`review`, `challenge`, `reply`, `fix`) to profile. The `review` key serves the plan, probe, sweep and ledger stages. The profile must be in `allowed_profiles`. |
 | `mcp` | repository servers | Can only narrow the MCP servers of the repository. |
 | `extensions` | enabled extensions | Can only narrow the extensions that are enabled for the repository. |
 | `feeds` | repository feeds | Can only narrow the package feeds of the repository. |
 | `ignore` | none | Paths that the agent must not report on. |
-| `instructions` | none | File guidance for the review stage. Sayso cuts it at 4,000 characters. |
+| `instructions` | none | File guidance for the review stages. Sayso cuts it at 4,000 characters. |
 | `nits` | `summary` | `summary` or `inline`. `inline` posts `nit` findings as inline comments. |
 | `block` | `true` | `false`: findings never block in this repository. |
 | `max_inline_comments` | admin limit | 1 to the `max_inline_comments` setting (default 10). |

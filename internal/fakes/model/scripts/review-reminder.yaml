@@ -1,6 +1,6 @@
 marker: '[script:review-reminder]'
 stages:
-  review:
+  sweep:
   - text: The change looks fine to me.
   - tools:
     - name: set_assessment

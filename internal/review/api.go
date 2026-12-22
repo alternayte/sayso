@@ -128,21 +128,31 @@ type FixBody struct {
 
 type RoundBody struct {
 	RoundSummary
-	Repository  string             `json:"repository"`
-	Number      int                `json:"number"`
-	Mode        string             `json:"mode"`
-	Assessment  *runner.Assessment `json:"assessment,omitempty"`
-	Preview     *publish.Preview   `json:"preview,omitempty" doc:"What Sayso posts, rendered as Markdown; shadow mode posts nothing"`
-	Config      json.RawMessage    `json:"config,omitempty"`
-	SkillRef    *runner.SkillRef   `json:"skill_ref,omitempty"`
-	PromptRef   json.RawMessage    `json:"prompt_ref,omitempty"`
-	AgentRunID  string             `json:"agent_run_id,omitempty"`
-	Findings    []FindingBody      `json:"findings"`
-	CanCancel   bool               `json:"can_cancel"`
-	TemporalURL string             `json:"temporal_url,omitempty"`
-	Signals     []SignalBody       `json:"signals"`
-	Steering    *SteeringNote      `json:"steering_review,omitempty"`
-	Unchecked   []string           `json:"unchecked,omitempty" doc:"Open findings that the round did not check; they keep their status"`
+	Repository  string              `json:"repository"`
+	Number      int                 `json:"number"`
+	Mode        string              `json:"mode"`
+	Assessment  *runner.Assessment  `json:"assessment,omitempty"`
+	Preview     *publish.Preview    `json:"preview,omitempty" doc:"What Sayso posts, rendered as Markdown; shadow mode posts nothing"`
+	Config      json.RawMessage     `json:"config,omitempty"`
+	SkillRef    *runner.SkillRef    `json:"skill_ref,omitempty"`
+	PromptRef   json.RawMessage     `json:"prompt_ref,omitempty"`
+	AgentRunID  string              `json:"agent_run_id,omitempty"`
+	Findings    []FindingBody       `json:"findings"`
+	CanCancel   bool                `json:"can_cancel"`
+	TemporalURL string              `json:"temporal_url,omitempty"`
+	Signals     []SignalBody        `json:"signals"`
+	Steering    *SteeringNote       `json:"steering_review,omitempty"`
+	Unchecked   []string            `json:"unchecked,omitempty" doc:"Open findings that the round did not check; they keep their status"`
+	Hypotheses  []runner.Hypothesis `json:"hypotheses" doc:"The suspected bugs of the plan stage and the outcome of each probe"`
+	StageTimes  []StageTime         `json:"stage_times" doc:"Start and end of each stage of the agent run, from its events"`
+}
+
+// StageTime is the first and last event of one stage of an agent run.
+type StageTime struct {
+	Stage      string    `json:"stage"`
+	Start      time.Time `json:"start"`
+	End        time.Time `json:"end"`
+	DurationMS int64     `json:"duration_ms"`
 }
 
 // SteeringNote is the saved steering review of a round.
@@ -351,12 +361,12 @@ func (a *API) Register(api huma.API, view, edit map[string]any, actor func(conte
 			}
 			var b RoundBody
 			var reviewID uuid.UUID
-			var assessment, preview, config, skill, prompt, outcome []byte
+			var assessment, preview, config, skill, prompt, outcome, hyps []byte
 			var run *uuid.UUID
 			row := a.Pool.QueryRow(ctx, `SELECT `+roundCols+`, ro.review_id, rp.full_name, rv.pr_number, rp.mode, ro.assessment, ro.preview, ro.config_snapshot - 'spec', ro.skill_ref, ro.prompt_ref, ro.agent_run_id,
-				ro.ledger_outcome
+				ro.ledger_outcome, ro.hypotheses
 				FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id JOIN repositories rp ON rp.id = rv.repository_id WHERE ro.id = $1`, id)
-			b.RoundSummary, err = scanRound(row, &reviewID, &b.Repository, &b.Number, &b.Mode, &assessment, &preview, &config, &skill, &prompt, &run, &outcome)
+			b.RoundSummary, err = scanRound(row, &reviewID, &b.Repository, &b.Number, &b.Mode, &assessment, &preview, &config, &skill, &prompt, &run, &outcome, &hyps)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil, huma.Error404NotFound("round not found")
 			}
@@ -376,8 +386,28 @@ func (a *API) Register(api huma.API, view, edit map[string]any, actor func(conte
 				_ = json.Unmarshal(skill, b.SkillRef)
 			}
 			b.Config, b.PromptRef = config, prompt
+			b.Hypotheses = []runner.Hypothesis{}
+			_ = json.Unmarshal(hyps, &b.Hypotheses)
+			b.StageTimes = []StageTime{}
 			if run != nil {
 				b.AgentRunID = run.String()
+				rows, err := a.Pool.Query(ctx, `SELECT stage, min(at), max(at) FROM run_events WHERE run_id = $1 AND stage <> '' GROUP BY stage ORDER BY min(at), stage`, *run)
+				if err != nil {
+					return nil, err
+				}
+				for rows.Next() {
+					var st StageTime
+					if err := rows.Scan(&st.Stage, &st.Start, &st.End); err != nil {
+						rows.Close()
+						return nil, err
+					}
+					st.DurationMS = st.End.Sub(st.Start).Milliseconds()
+					b.StageTimes = append(b.StageTimes, st)
+				}
+				rows.Close()
+				if err := rows.Err(); err != nil {
+					return nil, err
+				}
 			}
 			tx, err := a.Pool.Begin(ctx)
 			if err != nil {

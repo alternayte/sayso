@@ -126,12 +126,12 @@ export function GuidanceEditor({
   );
 }
 
-const stages = ["review", "challenge", "reply", "fix"] as const;
+const stages = ["plan", "probe", "sweep", "ledger", "challenge", "reply", "fix"] as const;
 type Stage = (typeof stages)[number];
 
 /** PromptPreview shows the assembled prompt of one repository and stage, read-only (REQ-CFG-011). */
 export function PromptPreview({ repository }: { repository: string }) {
-  const [stage, setStage] = useState<Stage>("review");
+  const [stage, setStage] = useState<Stage>("sweep");
   const [owner = "", name = ""] = repository.split("/");
   const q = useQuery({
     ...previewPromptOptions({ path: { owner, name }, query: { stage } }),

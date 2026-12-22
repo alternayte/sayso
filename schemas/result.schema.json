@@ -49,11 +49,15 @@
     "Challenge": {
       "additionalProperties": false,
       "properties": {
+        "duplicate_of": {
+          "type": "string"
+        },
         "outcome": {
           "enum": [
             "confirmed",
             "refuted",
-            "downgraded"
+            "downgraded",
+            "duplicate"
           ],
           "type": "string"
         },
@@ -222,6 +226,63 @@
       "required": [
         "name",
         "version"
+      ],
+      "type": "object"
+    },
+    "Hypothesis": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "end_line": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "H\u003cn\u003e",
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "finding",
+            "dismissed",
+            "incomplete"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "start_line": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "files",
+        "reason",
+        "outcome"
       ],
       "type": "object"
     },
@@ -521,6 +582,12 @@
     },
     "harness": {
       "$ref": "#/$defs/Harness"
+    },
+    "hypotheses": {
+      "items": {
+        "$ref": "#/$defs/Hypothesis"
+      },
+      "type": "array"
     },
     "kind": {
       "enum": [

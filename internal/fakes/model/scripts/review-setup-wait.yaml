@@ -1,0 +1,31 @@
+marker: '[script:review-setup-wait]'
+stages:
+  plan:
+  - tools:
+    - name: record_hypothesis
+      args:
+        title: Post accepts any amount
+        files: [ledger/ledger.go]
+        reason: Post has no bound on the amount.
+  - text: Plan done.
+  probe+Hypothesis H1:
+  - tools:
+    - name: bash
+      args:
+        command: echo probe-bash
+  - tools:
+    - name: dismiss_hypothesis
+      args:
+        reason: The bound is in the handler.
+  - text: Probe done.
+  sweep:
+  - tools:
+    - name: set_assessment
+      args:
+        tldr: The change is small.
+        risk: low
+        risk_reasons:
+        - small change
+        where_to_look: []
+        impact: []
+  - text: Sweep done.

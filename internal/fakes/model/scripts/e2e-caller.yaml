@@ -1,6 +1,6 @@
 marker: '[script:e2e-caller]'
 stages:
-  review:
+  sweep:
   - tools:
     - name: record_finding
       args:
@@ -36,13 +36,15 @@ stages:
         outcome: confirmed
         reason: Charge passes the amount unchanged.
   - text: Challenge done.
-  review+ledger:
+  ledger:
   - tools:
     - name: update_finding
       args:
         finding_id: S-1
         status: fixed
         reason: The negative check is back.
+  - text: Ledger checked.
+  sweep+ledger:
   - tools:
     - name: set_assessment
       args:

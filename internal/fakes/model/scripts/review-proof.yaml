@@ -1,10 +1,10 @@
 marker: '[script:review-proof]'
 stages:
-  review:
+  sweep:
   - tools:
     - name: write
       args:
-        path: .sayso-tests/negative_charge.sh
+        path: .sayso-tests/sweep/negative_charge.sh
         content: '#!/bin/sh
 
           echo ''FAIL: Charge accepts an amount above the account limit''
@@ -15,7 +15,7 @@ stages:
   - tools:
     - name: bash
       args:
-        command: sh .sayso-tests/negative_charge.sh; echo exit=$?
+        command: sh .sayso-tests/sweep/negative_charge.sh; echo exit=$?
   - tools:
     - name: record_finding
       args:
@@ -29,7 +29,7 @@ stages:
         evidence:
           kind: test
           detail: 'FAIL: Charge accepts an amount above the account limit (exit 1)'
-          test_path: .sayso-tests/negative_charge.sh
+          test_path: .sayso-tests/sweep/negative_charge.sh
   - tools:
     - name: set_assessment
       args:

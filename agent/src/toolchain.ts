@@ -24,11 +24,16 @@ export function sh(
   cwd: string,
   deadline: number,
   env: NodeJS.ProcessEnv = process.env,
+  signal?: AbortSignal,
 ): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
     const left = deadline - Date.now();
     if (left <= 0) {
       resolve({ code: -1, out: "the setup timeout passed" });
+      return;
+    }
+    if (signal?.aborted) {
+      resolve({ code: -1, out: stopped });
       return;
     }
     const p = spawn(cmd, args, {
@@ -43,24 +48,39 @@ export function sh(
     };
     p.stdout.on("data", keep);
     p.stderr.on("data", keep);
-    const timer = setTimeout(() => {
+    const kill = () => {
       try {
         process.kill(-p.pid!, "SIGKILL");
       } catch {
         p.kill("SIGKILL");
       }
+    };
+    const timer = setTimeout(() => {
+      kill();
       out += "\nthe setup timeout passed";
     }, left);
-    p.on("error", (e) => {
+    const onAbort = () => {
+      kill();
+      out += "\n" + stopped;
+    };
+    signal?.addEventListener("abort", onAbort);
+    const done = () => {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    p.on("error", (e) => {
+      done();
       resolve({ code: -1, out: e.message });
     });
     p.on("close", (code) => {
-      clearTimeout(timer);
+      done();
       resolve({ code: code ?? -1, out });
     });
   });
 }
+
+/** stopped is the output of a step that the end of the review stopped. */
+export const stopped = "stopped: the review ended before this step";
 
 /** imageMise is where the agent image keeps the preinstalled tools. */
 export const imageMise = "/opt/mise";
@@ -139,13 +159,14 @@ export async function prepareEnvironment(
   overlay: Overlay,
   timeoutSeconds: number,
   emit: (e: NewEvent) => void,
+  steps: EnvironmentOk[] = [],
+  signal?: AbortSignal,
 ): Promise<{
   steps: EnvironmentOk[];
   note: string | undefined;
   env: NodeJS.ProcessEnv;
 }> {
   const deadline = Date.now() + timeoutSeconds * 1000;
-  const steps: EnvironmentOk[] = [];
   let env: NodeJS.ProcessEnv = { ...process.env };
   const failures: string[] = [];
   const record = (
@@ -169,11 +190,15 @@ export async function prepareEnvironment(
       );
   };
   const step = async (name: string, cmd: string, args: string[]) => {
+    if (signal?.aborted) {
+      record(name, "skipped", stopped, 0);
+      return false;
+    }
     const start = Date.now();
-    const r = await sh(cmd, args, dir, deadline, env);
+    const r = await sh(cmd, args, dir, deadline, env, signal);
     record(
       name,
-      r.code === 0 ? "ok" : "failed",
+      signal?.aborted ? "skipped" : r.code === 0 ? "ok" : "failed",
       r.code === 0
         ? r.out.split("\n").filter(Boolean).slice(-3).join("\n")
         : r.out,
@@ -216,7 +241,7 @@ export async function prepareEnvironment(
     env.MISE_PREFER_OFFLINE = "1";
     if (hasMise) await step("mise trust", "mise", ["trust", "--yes", dir]);
     if (await step("mise install", "mise", ["install", "--yes"])) {
-      const r = await sh("mise", ["env", "--json"], dir, deadline, env);
+      const r = await sh("mise", ["env", "--json"], dir, deadline, env, signal);
       if (r.code === 0) {
         try {
           env = { ...env, ...(JSON.parse(r.out) as Record<string, string>) };

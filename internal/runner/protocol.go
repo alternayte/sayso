@@ -12,31 +12,41 @@ const (
 	StageFix       = "fix"
 	// StageFixCheck challenges each fix against the patched tree.
 	StageFixCheck = "fix_check"
+	// The review of a round runs as a plan stage, then probes, a sweep and
+	// a ledger stage in parallel (fast review spec). They use the review
+	// profile.
+	StagePlan   = "plan"
+	StageProbe  = "probe"
+	StageSweep  = "sweep"
+	StageLedger = "ledger"
 )
 
 // Spec is everything the agent runtime needs for one run.
 type Spec struct {
-	RunID       string            `json:"run_id"`
-	Kind        string            `json:"kind" enum:"round,reply,fix,noop"`
-	Stages      []string          `json:"stages"`
-	Repository  SpecRepository    `json:"repository"`
-	BaseSHA     string            `json:"base_sha"`
-	HeadSHA     string            `json:"head_sha"`
-	PullRequest SpecPullRequest   `json:"pull_request"`
-	Ledger      []LedgerEntry     `json:"ledger"`
-	Overlay     Overlay           `json:"overlay"`
-	Skill       Skill             `json:"skill"`
-	Skael       *Skael            `json:"skael,omitempty"`
-	Profiles    map[string]string `json:"profiles" doc:"Profile of each stage."`
-	Models      []SpecModel       `json:"models" doc:"Targets of the profiles, in fallback order per profile."`
-	MCP         []SpecMCP         `json:"mcp"`
-	Extensions  []SpecExtension   `json:"extensions"`
-	Feeds       []SpecFeed        `json:"feeds"`
-	Limits      Limits            `json:"limits"`
-	Prompts     Prompts           `json:"prompts"`
-	Execution   bool              `json:"execution" doc:"False: no stage may run a command or write a file (SI-21)."`
-	Reply       *ReplyInput       `json:"reply,omitempty"`
-	Fix         *FixInput         `json:"fix,omitempty"`
+	RunID      string         `json:"run_id"`
+	Kind       string         `json:"kind" enum:"round,reply,fix,noop"`
+	Stages     []string       `json:"stages"`
+	Repository SpecRepository `json:"repository"`
+	BaseSHA    string         `json:"base_sha"`
+	HeadSHA    string         `json:"head_sha"`
+	// PreviousHeadSHA is the head of the last completed round of the
+	// review. The plan stage focuses on the commits after it.
+	PreviousHeadSHA string            `json:"previous_head_sha,omitempty"`
+	PullRequest     SpecPullRequest   `json:"pull_request"`
+	Ledger          []LedgerEntry     `json:"ledger"`
+	Overlay         Overlay           `json:"overlay"`
+	Skill           Skill             `json:"skill"`
+	Skael           *Skael            `json:"skael,omitempty"`
+	Profiles        map[string]string `json:"profiles" doc:"Profile of each stage."`
+	Models          []SpecModel       `json:"models" doc:"Targets of the profiles, in fallback order per profile."`
+	MCP             []SpecMCP         `json:"mcp"`
+	Extensions      []SpecExtension   `json:"extensions"`
+	Feeds           []SpecFeed        `json:"feeds"`
+	Limits          Limits            `json:"limits"`
+	Prompts         Prompts           `json:"prompts"`
+	Execution       bool              `json:"execution" doc:"False: no stage may run a command or write a file (SI-21)."`
+	Reply           *ReplyInput       `json:"reply,omitempty"`
+	Fix             *FixInput         `json:"fix,omitempty"`
 }
 
 type SpecRepository struct {
@@ -159,6 +169,7 @@ type Limits struct {
 	TimeoutSeconds       int    `json:"timeout_seconds"`
 	SetupTimeoutSeconds  int    `json:"setup_timeout_seconds"`
 	ChallengeMinSeverity string `json:"challenge_min_severity" enum:"blocker,major,minor,nit"`
+	MaxParallelSessions  int    `json:"max_parallel_sessions" doc:"Most stage sessions of a run that run at the same time."`
 }
 
 // Prompts are the guidance layers of §8.9. The contract layer is part of
@@ -235,6 +246,9 @@ type Result struct {
 	Usage        Usage           `json:"usage"`
 	PromptRef    *PromptRef      `json:"prompt_ref,omitempty"`
 	Environment  []EnvironmentOK `json:"environment,omitempty"`
+	// Hypotheses are the suspected bugs of the plan stage with the outcome
+	// of their probes.
+	Hypotheses []Hypothesis `json:"hypotheses,omitempty"`
 	// ToolLimitStages are the stages that reached max_tool_calls_per_stage
 	// and recorded their output in the reminder. The review can be
 	// incomplete.
@@ -306,8 +320,26 @@ type Evidence struct {
 }
 
 type Challenge struct {
-	Outcome string `json:"outcome" enum:"confirmed,refuted,downgraded"`
+	Outcome string `json:"outcome" enum:"confirmed,refuted,downgraded,duplicate"`
 	Reason  string `json:"reason"`
+	// DuplicateOf is the candidate that a duplicate repeats.
+	DuplicateOf string `json:"duplicate_of,omitempty"`
+}
+
+// Hypothesis is one suspected bug that the plan stage lists, and the
+// outcome of its probe.
+type Hypothesis struct {
+	ID        string   `json:"id" doc:"H<n>"`
+	Title     string   `json:"title"`
+	Files     []string `json:"files"`
+	Reason    string   `json:"reason"`
+	Path      string   `json:"path,omitempty"`
+	StartLine int      `json:"start_line,omitempty"`
+	EndLine   int      `json:"end_line,omitempty"`
+	Outcome   string   `json:"outcome" enum:"finding,dismissed,incomplete"`
+	// Detail is the reason of a dismissal or why the probe is incomplete.
+	Detail       string   `json:"detail,omitempty"`
+	CandidateIDs []string `json:"candidate_ids,omitempty"`
 }
 
 type LedgerUpdate struct {

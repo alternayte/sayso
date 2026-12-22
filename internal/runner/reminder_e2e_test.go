@@ -39,7 +39,7 @@ func TestSCN_RUN_022_ReminderNamesCutOutput(t *testing.T) {
 		t.Fatalf("reminder events %+v", r)
 	}
 	var sent bool
-	for _, req := range h.requests("review") {
+	for _, req := range h.requests("sweep") {
 		if strings.Contains(strings.Join(messageTexts(req), "\n"), "Your last message was cut off at the output token limit.") {
 			sent = true
 		}
@@ -53,7 +53,7 @@ func TestSCN_RUN_023_ReminderAfterToolLimit(t *testing.T) {
 	h := newHarness(t)
 	o := h.start(t, runOpts{script: "[script:review-tool-limit]", maxCalls: 2})
 	mustStatus(t, o, "done")
-	if res := h.result(t, o.run.ID); res.Assessment == nil || !slices.Equal(res.ToolLimitStages, []string{"review"}) {
+	if res := h.result(t, o.run.ID); res.Assessment == nil || !slices.Equal(res.ToolLimitStages, []string{"sweep"}) {
 		t.Fatalf("result after the limit: %+v", res)
 	}
 	var reads []string

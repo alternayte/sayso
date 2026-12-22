@@ -1,6 +1,6 @@
 marker: '[script:review-tool-limit]'
 stages:
-  review:
+  sweep:
   - tools:
     - name: read
       args:

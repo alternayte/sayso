@@ -1,6 +1,6 @@
 marker: '[script:review-basic]'
 stages:
-  review:
+  sweep:
   - tools:
     - name: read
       args:

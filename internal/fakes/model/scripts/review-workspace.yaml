@@ -1,6 +1,6 @@
 marker: '[script:review-workspace]'
 stages:
-  review:
+  sweep:
   - tools:
     - name: bash
       args:

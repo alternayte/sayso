@@ -76,7 +76,7 @@ func real(t *testing.T, mode string) *env {
 			t.Logf("agent logs:\n%s\nstate:\n%s", b, dump())
 		}
 	})
-	return &env{Env: e}
+	return &env{Env: e, model: fm}
 }
 
 // script commits a .sayso.yml that selects a fake model script, then opens

@@ -15,7 +15,10 @@ export const contractVersion = createHash("sha256")
   .update(
     [
       "contract.md",
-      "review.md",
+      "plan.md",
+      "probe.md",
+      "sweep.md",
+      "ledger.md",
       "review-exec.md",
       "review-noexec.md",
       "challenge.md",
@@ -29,7 +32,19 @@ export const contractVersion = createHash("sha256")
   .digest("hex")
   .slice(0, 12);
 
-export type Stage = "review" | "challenge" | "reply" | "fix" | "fix_check";
+export type Stage =
+  | "plan"
+  | "probe"
+  | "sweep"
+  | "ledger"
+  | "challenge"
+  | "reply"
+  | "fix"
+  | "fix_check";
+
+/** reviewing reports whether a stage can prove a finding with a test. */
+export const reviewing = (stage: Stage) =>
+  stage === "probe" || stage === "sweep";
 
 export interface Layer {
   name: "contract" | "global" | "repository" | "file" | "skill";
@@ -48,9 +63,8 @@ export function assemble(
   skill: string,
 ): { text: string; layers: Layer[]; sha256: string } {
   let contract = load("contract.md") + "\n\n" + load(`${stage}.md`);
-  if (stage === "review")
-    contract +=
-      "\n\n" + load(spec.execution ? "review-exec.md" : "review-noexec.md");
+  if (reviewing(stage) && spec.execution)
+    contract += "\n\n" + load("review-exec.md");
   else if (!spec.execution) contract += "\n\n" + load("review-noexec.md");
   const layers: Layer[] = [{ name: "contract", text: contract }];
   const guidance = (

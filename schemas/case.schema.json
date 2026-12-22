@@ -139,11 +139,15 @@
     "Challenge": {
       "additionalProperties": false,
       "properties": {
+        "duplicate_of": {
+          "type": "string"
+        },
         "outcome": {
           "enum": [
             "confirmed",
             "refuted",
-            "downgraded"
+            "downgraded",
+            "duplicate"
           ],
           "type": "string"
         },

@@ -470,23 +470,31 @@ func (a *Activities) ResolveConfig(ctx context.Context, roundID uuid.UUID) error
 		_ = a.Pool.QueryRow(ctx, `SELECT image FROM agent_images WHERE is_default`).Scan(&image)
 	}
 	timeout := a.intSetting(ctx, settings.RoundTimeoutMinutes, 30)
+	// The plan stage focuses on the commits after the last completed round.
+	var previous string
+	if err := a.Pool.QueryRow(ctx, `SELECT head_sha FROM rounds WHERE review_id = $1 AND id <> $2 AND status = 'done' AND head_sha <> $3
+		ORDER BY coalesce(finished_at, created_at) DESC LIMIT 1`, reviewID, roundID, head).Scan(&previous); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
 	spec := runner.Spec{
-		Kind:        "round",
-		Stages:      []string{"review", "challenge"},
-		Repository:  runner.SpecRepository{FullName: repo.FullName, DefaultBranch: repo.DefaultBranch},
-		BaseSHA:     base,
-		HeadSHA:     head,
-		PullRequest: runner.SpecPullRequest{Number: number, Title: pr.Title, Body: pr.Body, Labels: labels, Author: pr.User.Login, DiffStat: fmt.Sprintf("%d files, +%d -%d", len(files), adds, dels), ChangedFiles: changed},
-		Ledger:      entries,
-		Overlay:     overlay,
-		Skill:       skill,
-		Skael:       skael,
-		Profiles:    profiles,
-		MCP:         mcp,
-		Extensions:  ext,
-		Feeds:       sf,
+		Kind:            "round",
+		Stages:          []string{runner.StagePlan, runner.StageProbe, runner.StageSweep, runner.StageLedger, runner.StageChallenge},
+		Repository:      runner.SpecRepository{FullName: repo.FullName, DefaultBranch: repo.DefaultBranch},
+		BaseSHA:         base,
+		HeadSHA:         head,
+		PreviousHeadSHA: previous,
+		PullRequest:     runner.SpecPullRequest{Number: number, Title: pr.Title, Body: pr.Body, Labels: labels, Author: pr.User.Login, DiffStat: fmt.Sprintf("%d files, +%d -%d", len(files), adds, dels), ChangedFiles: changed},
+		Ledger:          entries,
+		Overlay:         overlay,
+		Skill:           skill,
+		Skael:           skael,
+		Profiles:        profiles,
+		MCP:             mcp,
+		Extensions:      ext,
+		Feeds:           sf,
 		Limits: runner.Limits{MaxFindings: a.intSetting(ctx, settings.MaxFindingsPerRound, 25), MaxToolCallsPerStage: a.intSetting(ctx, settings.MaxToolCallsPerStage, 200),
-			TimeoutSeconds: timeout * 60, SetupTimeoutSeconds: a.intSetting(ctx, settings.SetupTimeoutMinutes, 10) * 60, ChallengeMinSeverity: eff.ChallengeMin},
+			TimeoutSeconds: timeout * 60, SetupTimeoutSeconds: a.intSetting(ctx, settings.SetupTimeoutMinutes, 10) * 60, ChallengeMinSeverity: eff.ChallengeMin,
+			MaxParallelSessions: a.intSetting(ctx, settings.MaxParallelSessions, 4)},
 		Prompts:   runner.Prompts{Global: promptGlobal, Repository: promptRepo, File: runner.PromptLayer{Version: base, Text: eff.Instructions}},
 		Execution: eff.Execution,
 	}
@@ -787,8 +795,13 @@ func (a *Activities) ReconcileLedger(ctx context.Context, roundID uuid.UUID) (Re
 	if limited == nil {
 		limited = []string{}
 	}
+	hyps := res.Hypotheses
+	if hyps == nil {
+		hyps = []runner.Hypothesis{}
+	}
+	hypRaw, _ := json.Marshal(hyps)
 	if _, err := tx.Exec(ctx, `UPDATE rounds SET status = 'publishing', verdict = $2, risk = $3, assessment = $4, skill_ref = $5, prompt_ref = $6, ledger_outcome = $7,
-		tool_limit_stages = $8 WHERE id = $1`, roundID, out.Verdict, risk, assessment, skillRef, promptRef, outRaw, limited); err != nil {
+		tool_limit_stages = $8, hypotheses = $9 WHERE id = $1`, roundID, out.Verdict, risk, assessment, skillRef, promptRef, outRaw, limited, hypRaw); err != nil {
 		return Reconciled{}, err
 	}
 	return Reconciled{}, tx.Commit(ctx)

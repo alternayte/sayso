@@ -26,6 +26,7 @@ const (
 	SetupTimeoutMinutes      = "setup_timeout_minutes"
 	MaxFindingsPerRound      = "max_findings_per_round"
 	MaxToolCallsPerStage     = "max_tool_calls_per_stage"
+	MaxParallelSessions      = "max_parallel_sessions"
 	MaxInlineComments        = "max_inline_comments"
 	MaxFixBatch              = "max_fix_batch"
 	MatchSimilarity          = "match_similarity"
@@ -55,6 +56,7 @@ var Defaults = map[string]json.RawMessage{
 	SetupTimeoutMinutes:      json.RawMessage(`10`),
 	MaxFindingsPerRound:      json.RawMessage(`25`),
 	MaxToolCallsPerStage:     json.RawMessage(`200`),
+	MaxParallelSessions:      json.RawMessage(`4`),
 	MaxInlineComments:        json.RawMessage(`10`),
 	MaxFixBatch:              json.RawMessage(`10`),
 	MatchSimilarity:          json.RawMessage(`0.6`),

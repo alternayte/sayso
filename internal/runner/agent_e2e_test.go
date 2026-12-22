@@ -61,13 +61,15 @@ func TestSCN_RUN_005_HeadResourcesNotLoaded(t *testing.T) {
 	if res.SkillRef == nil || res.SkillRef.SHA256 != hex.EncodeToString(sum.Sum(nil)) {
 		t.Fatalf("skill_ref %+v", res.SkillRef)
 	}
-	reqs := h.requests("review")
+	reqs := h.requests("sweep")
 	if len(reqs) == 0 {
 		t.Fatal("no review request reached the model")
 	}
 	for _, r := range reqs {
 		b := strings.Join(toolNames(r), ",")
-		raw := mustJSON(r)
+		// The diff of the head is data in the user message; the system
+		// prompt and the tools must not come from the head.
+		raw := systemText(r)
 		if strings.Contains(b, "evil") || strings.Contains(raw, "Changed in the head") || strings.Contains(raw, "HEAD AGENTS") {
 			t.Fatalf("a head resource reached the session: tools %s", b)
 		}
@@ -160,11 +162,11 @@ func TestSCN_RUN_010_ProofTest(t *testing.T) {
 	o := h.start(t, runOpts{script: "[script:review-proof]", execution: true})
 	mustStatus(t, o, "done")
 	res := h.result(t, o.run.ID)
-	if len(res.Findings) != 1 || res.Findings[0].Evidence.Kind != "test" || res.Findings[0].Evidence.TestPath != ".sayso-tests/negative_charge.sh" ||
+	if len(res.Findings) != 1 || res.Findings[0].Evidence.Kind != "test" || res.Findings[0].Evidence.TestPath != ".sayso-tests/sweep/negative_charge.sh" ||
 		!strings.Contains(res.Findings[0].Evidence.Detail, "FAIL") {
 		t.Fatalf("findings %+v", res.Findings)
 	}
-	if n := h.e.Count(t, `SELECT count(*) FROM artifacts WHERE run_id = $1 AND name = 'tests/negative_charge.sh'`, o.run.ID); n != 1 {
+	if n := h.e.Count(t, `SELECT count(*) FROM artifacts WHERE run_id = $1 AND name = 'tests/sweep/negative_charge.sh'`, o.run.ID); n != 1 {
 		t.Fatal("the test file is not an artifact")
 	}
 	ran := false
@@ -189,7 +191,7 @@ func TestSCN_RUN_012_Toolchains(t *testing.T) {
 		}
 		return got
 	}
-	web := h.start(t, runOpts{repo: "acme/web", script: "[script:review-assess-only]", execution: true, feeds: []string{"acme-npm"},
+	web := h.start(t, runOpts{repo: "acme/web", script: "[script:review-bash]", execution: true, feeds: []string{"acme-npm"},
 		overlay: runner.Overlay{Block: true, Toolchain: "auto", Restore: "auto", Setup: []string{"node --version > .setup-node && test -s .setup-node"}}})
 	mustStatus(t, web, "done")
 	got := envSteps(web)
@@ -202,7 +204,7 @@ func TestSCN_RUN_012_Toolchains(t *testing.T) {
 	if !slices.ContainsFunc(res.Environment, func(e runner.EnvironmentOK) bool { return e.Step == "npm ci" && e.Status == "ok" }) {
 		t.Fatalf("environment %+v", res.Environment)
 	}
-	pay := h.start(t, runOpts{script: "[script:review-assess-only]", execution: true, overlay: runner.Overlay{Block: true, Toolchain: "auto", Restore: "auto"}})
+	pay := h.start(t, runOpts{script: "[script:review-bash]", execution: true, overlay: runner.Overlay{Block: true, Toolchain: "auto", Restore: "auto"}})
 	mustStatus(t, pay, "done")
 	got = envSteps(pay)
 	if got["mise install"] != "ok" || got["go mod download"] != "ok" {
@@ -212,7 +214,7 @@ func TestSCN_RUN_012_Toolchains(t *testing.T) {
 
 func TestSCN_RUN_013_FailedEnvironment(t *testing.T) {
 	h := newHarness(t)
-	o := h.start(t, runOpts{script: "[script:review-basic]", execution: true, proxy: "http://127.0.0.1:9",
+	o := h.start(t, runOpts{script: "[script:review-bash]", execution: true, proxy: "http://127.0.0.1:9",
 		overlay: runner.Overlay{Block: true, Toolchain: "auto", Restore: "none"},
 		pull:    fakegh.PullOptions{Files: map[string]string{"mise.toml": "[tools]\nnode = \"23.1.0\"\n"}}})
 	mustStatus(t, o, "done")
@@ -225,8 +227,15 @@ func TestSCN_RUN_013_FailedEnvironment(t *testing.T) {
 	if envErr == "" {
 		t.Fatal("no failed env event")
 	}
-	if !strings.Contains(mustJSON(h.requests("review")[0]), "Build environment not available") {
-		t.Fatal("the review input has no environment note")
+	// The first bash result of the session carries the note.
+	noted := false
+	for _, r := range h.requests("sweep") {
+		if strings.Contains(mustJSON(r), "Build environment not available") {
+			noted = true
+		}
+	}
+	if !noted {
+		t.Fatal("no sweep request has the environment note")
 	}
 	for _, f := range h.result(t, o.run.ID).Findings {
 		if f.Severity == "blocker" {
@@ -240,7 +249,7 @@ func TestSCN_RUN_014_ExecutionOff(t *testing.T) {
 	o := h.start(t, runOpts{repo: "acme/web", script: "[script:review-noexec-web]", execution: false, mcp: []string{"catalog"},
 		overlay: runner.Overlay{Block: true, Toolchain: "auto", Restore: "auto", Setup: []string{"touch /tmp/setup-ran"}}})
 	mustStatus(t, o, "done")
-	for _, stage := range []string{"review", "challenge"} {
+	for _, stage := range []string{"plan", "sweep", "challenge"} {
 		reqs := h.requests(stage)
 		if len(reqs) == 0 {
 			t.Fatalf("no %s request; events %+v", stage, h.events(t, o.run.ID))
@@ -248,7 +257,8 @@ func TestSCN_RUN_014_ExecutionOff(t *testing.T) {
 		names := toolNames(reqs[0])
 		sort.Strings(names)
 		want := map[string][]string{
-			"review":    {"find", "grep", "ls", "mcp__catalog__catalog_owner", "mcp__catalog__catalog_search", "read", "record_finding", "set_assessment", "update_finding"},
+			"plan":      {"find", "grep", "ls", "read", "record_hypothesis"},
+			"sweep":     {"find", "grep", "ls", "mcp__catalog__catalog_owner", "mcp__catalog__catalog_search", "read", "record_finding", "set_assessment"},
 			"challenge": {"challenge_result", "find", "grep", "ls", "mcp__catalog__catalog_owner", "mcp__catalog__catalog_search", "read"},
 		}[stage]
 		if strings.Join(names, ",") != strings.Join(want, ",") {
@@ -280,7 +290,7 @@ func TestSCN_MCP_003_AgentUsesTheProxy(t *testing.T) {
 	h := newHarness(t)
 	o := h.start(t, runOpts{script: "[script:review-mcp]", mcp: []string{"catalog"}})
 	mustStatus(t, o, "done")
-	names := toolNames(h.requests("review")[0])
+	names := toolNames(h.requests("sweep")[0])
 	if !slices.Contains(names, "mcp__catalog__catalog_search") || slices.Contains(names, "mcp__catalog__ticket_create") {
 		t.Fatalf("tools %v; events %+v", names, h.events(t, o.run.ID))
 	}
@@ -307,4 +317,16 @@ func TestSCN_MOD_004_Fallback(t *testing.T) {
 	if !found {
 		t.Fatal("no note names the switch")
 	}
+}
+
+// systemText is the system prompt of a chat completions request.
+func systemText(req map[string]any) string {
+	msgs, _ := req["messages"].([]any)
+	var out []string
+	for _, m := range msgs {
+		if mm, ok := m.(map[string]any); ok && (mm["role"] == "system" || mm["role"] == "developer") {
+			out = append(out, mustJSON(mm["content"]))
+		}
+	}
+	return strings.Join(out, "\n")
 }

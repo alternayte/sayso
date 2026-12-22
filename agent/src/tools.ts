@@ -11,6 +11,7 @@ import type { NewEvent } from "./api.js";
 import type {
   Assessment,
   Finding,
+  Hypothesis,
   LedgerEntry,
   LedgerUpdate,
   Patch,
@@ -24,6 +25,7 @@ import {
   validateAssessment,
   validateChallenge,
   validateFinding,
+  validateHypothesis,
   validateReply,
   validateUpdate,
   type FindingInput,
@@ -43,9 +45,23 @@ export function headFiles(root: string): HeadFiles {
   };
 }
 
-/** Collector keeps what the tools of one run accepted. */
+/** ChallengeOutcome is the result of the challenge stage for one candidate. */
+export interface ChallengeOutcome {
+  outcome: "confirmed" | "refuted" | "downgraded" | "duplicate";
+  reason: string;
+  pre_existing?: boolean;
+  duplicate_of?: string;
+}
+
+/**
+ * Collector keeps what the tools of one run accepted. The stages of a round
+ * share it; JavaScript runs one tool call at a time, so candidate IDs stay
+ * unique.
+ */
 export class Collector {
   findings: Finding[] = [];
+  /** Hypotheses of the plan stage, with the outcome of each probe. */
+  hypotheses: Hypothesis[] = [];
   updates: LedgerUpdate[] = [];
   assessment: Assessment | undefined;
   reply: ReplyResult | undefined;
@@ -63,21 +79,20 @@ export class Collector {
     }
   >();
   /** Results of the challenge stage, by candidate ID. */
-  challenge = new Map<
-    string,
-    {
-      outcome: "confirmed" | "refuted" | "downgraded";
-      reason: string;
-      pre_existing?: boolean;
-    }
-  >();
+  challenge = new Map<string, ChallengeOutcome>();
   limitReached = false;
 }
 
 export interface ToolsContext {
   stage: Stage;
+  /** stageId names the session in events, for example probe-H2. */
+  stageId: string;
   collector: Collector;
   head: HeadFiles;
+  /** base reads files of the base commit. */
+  base: HeadFiles;
+  /** hypothesis is the one that a probe checks. */
+  hypothesis?: Hypothesis;
   headDir: string;
   ledger: LedgerEntry[];
   execution: boolean;
@@ -107,7 +122,89 @@ function failure(reason: string): never {
 export function saysoTools(ctx: ToolsContext): ExtensionFactory {
   return (pi: ExtensionAPI) => {
     const c = ctx.collector;
-    if (ctx.stage === "review") {
+    if (ctx.stage === "plan") {
+      pi.registerTool({
+        name: "record_hypothesis",
+        label: "Record hypothesis",
+        description:
+          "List one suspected bug for a probe to check: a short title, the files to read, the reason it can break, and the lines of the change that cause it.",
+        parameters: Type.Object({
+          title: Type.String({ maxLength: 100 }),
+          files: Type.Array(
+            Type.String({
+              description: "Path relative to the repository root",
+            }),
+            { minItems: 1, maxItems: 12 },
+          ),
+          reason: Type.String({ maxLength: 1000 }),
+          path: Type.Optional(
+            Type.String({
+              description: "File of the change lines that cause it",
+            }),
+          ),
+          start_line: Type.Optional(Type.Integer({ minimum: 1 })),
+          end_line: Type.Optional(Type.Integer({ minimum: 1 })),
+        }),
+        async execute(_id, h) {
+          const reason = validateHypothesis(h, {
+            head: ctx.head,
+            base: ctx.base,
+            accepted: c.hypotheses.length,
+          });
+          if (reason) failure(reason);
+          const hyp: Hypothesis = {
+            id: `H${c.hypotheses.length + 1}`,
+            title: h.title,
+            files: h.files,
+            reason: h.reason,
+            path: h.path || undefined,
+            start_line: h.start_line,
+            end_line: h.end_line,
+            outcome: "incomplete",
+          };
+          c.hypotheses.push(hyp);
+          ctx.emit({
+            stage: ctx.stageId,
+            type: "note",
+            name: "hypothesis",
+            status: hyp.id,
+            preview: `${hyp.id}: ${hyp.title}`,
+            payload: hyp,
+          });
+          return text(`Recorded ${hyp.id}.`);
+        },
+      });
+    }
+    if (ctx.stage === "probe") {
+      pi.registerTool({
+        name: "dismiss_hypothesis",
+        label: "Dismiss hypothesis",
+        description:
+          "The hypothesis is not a real bug. Give the reason that the code shows.",
+        parameters: Type.Object({
+          reason: Type.String({ minLength: 1, maxLength: 1000 }),
+        }),
+        async execute(_id, d) {
+          const h = ctx.hypothesis!;
+          if (h.outcome === "finding")
+            failure(
+              `${h.id} has a finding already; do not dismiss it after record_finding`,
+            );
+          if (!d.reason.trim()) failure("reason is required");
+          h.outcome = "dismissed";
+          h.detail = d.reason;
+          ctx.emit({
+            stage: ctx.stageId,
+            type: "note",
+            name: "hypothesis",
+            status: "dismissed",
+            preview: `${h.id}: ${d.reason}`,
+          });
+          return text(`Dismissed ${h.id}.`);
+        },
+      });
+    }
+    if (ctx.stage === "probe" || ctx.stage === "sweep") {
       pi.registerTool({
         name: "record_finding",
         label: "Record finding",
@@ -182,8 +279,17 @@ export function saysoTools(ctx: ToolsContext): ExtensionFactory {
             pre_existing: f.pre_existing || undefined,
           };
           c.findings.push(finding);
+          const h = ctx.hypothesis;
+          if (h) {
+            h.outcome = "finding";
+            h.detail = undefined;
+            h.candidate_ids = [
+              ...(h.candidate_ids ?? []),
+              finding.candidate_id,
+            ];
+          }
           ctx.emit({
-            stage: "review",
+            stage: ctx.stageId,
             type: "finding",
             name: finding.candidate_id,
             status: finding.severity,
@@ -193,6 +299,8 @@ export function saysoTools(ctx: ToolsContext): ExtensionFactory {
           return text(`Recorded ${finding.candidate_id}.`);
         },
       });
+    }
+    if (ctx.stage === "ledger") {
       pi.registerTool({
         name: "update_finding",
         label: "Update finding",
@@ -217,6 +325,8 @@ export function saysoTools(ctx: ToolsContext): ExtensionFactory {
           return text(`Updated ${u.finding_id}.`);
         },
       });
+    }
+    if (ctx.stage === "sweep") {
       pi.registerTool({
         name: "set_assessment",
         label: "Set assessment",
@@ -257,11 +367,22 @@ export function saysoTools(ctx: ToolsContext): ExtensionFactory {
         name: "challenge_result",
         label: "Challenge result",
         description:
-          "The result for one candidate finding: confirmed, refuted or downgraded, with the reason.",
+          "The result for one candidate finding: confirmed, refuted, downgraded or duplicate, with the reason.",
         parameters: Type.Object({
           candidate_id: Type.String(),
-          outcome: StringEnum(["confirmed", "refuted", "downgraded"] as const),
+          outcome: StringEnum([
+            "confirmed",
+            "refuted",
+            "downgraded",
+            "duplicate",
+          ] as const),
           reason: Type.String(),
+          duplicate_of: Type.Optional(
+            Type.String({
+              description:
+                "For duplicate: the candidate that reports the same issue and stays",
+            }),
+          ),
           evidence: Type.Optional(Type.String()),
           pre_existing: Type.Optional(
             Type.Boolean({
@@ -276,15 +397,22 @@ export function saysoTools(ctx: ToolsContext): ExtensionFactory {
               .map((x) => x.candidate_id)
               .filter((id) => !c.challenge.has(id)),
           );
-          const reason = validateChallenge(r, pending);
+          const reason = validateChallenge(
+            r,
+            pending,
+            new Set(ctx.candidates.map((x) => x.candidate_id)),
+            c.challenge,
+          );
           if (reason) failure(reason);
           c.challenge.set(r.candidate_id, {
             outcome: r.outcome,
             reason: r.reason,
             pre_existing: r.pre_existing,
+            duplicate_of:
+              r.outcome === "duplicate" ? r.duplicate_of : undefined,
           });
           ctx.emit({
-            stage: "challenge",
+            stage: ctx.stageId,
             type: "note",
             name: "challenge_result",
             status: r.outcome,
@@ -399,7 +527,7 @@ export function saysoTools(ctx: ToolsContext): ExtensionFactory {
             new_blocker: r.new_blocker || undefined,
           });
           ctx.emit({
-            stage: "fix_check",
+            stage: ctx.stageId,
             type: "note",
             name: "fix_check_result",
             status: r.outcome,
@@ -441,17 +569,24 @@ export function missingOutput(
   candidates: Finding[],
   fixIds: string[] = [],
   openIds: string[] = [],
+  hypothesis?: Hypothesis,
 ): string | undefined {
   switch (stage) {
-    case "review": {
-      const parts: string[] = [];
-      if (!c.assessment) parts.push("set_assessment was not called");
+    case "plan":
+      return undefined;
+    case "probe":
+      return hypothesis && hypothesis.outcome === "incomplete"
+        ? `record_finding or dismiss_hypothesis is missing for ${hypothesis.id}`
+        : undefined;
+    case "sweep":
+      return c.assessment ? undefined : "set_assessment was not called";
+    case "ledger": {
       const unchecked = openIds.filter(
         (id) => !c.updates.some((u) => u.finding_id === id),
       );
-      if (unchecked.length)
-        parts.push(`update_finding is missing for ${unchecked.join(", ")}`);
-      return parts.length ? parts.join("; ") : undefined;
+      return unchecked.length
+        ? `update_finding is missing for ${unchecked.join(", ")}`
+        : undefined;
     }
     case "challenge": {
       const missing = candidates

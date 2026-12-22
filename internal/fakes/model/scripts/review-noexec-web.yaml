@@ -1,6 +1,6 @@
 marker: '[script:review-noexec-web]'
 stages:
-  review:
+  sweep:
   - tools:
     - name: record_finding
       args:

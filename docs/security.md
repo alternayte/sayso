@@ -112,6 +112,8 @@ If one secret does not open with the old key, the rekey changes nothing and fail
 
 Private package feeds use `proxy` mode by default. The package proxy at `/pkg/<feed>` adds the credential on the API side. It accepts only `GET`, `HEAD` and the git upload-pack calls, so an agent run cannot publish a package or push through it.
 
+Sayso creates three proxy-mode feeds for public registries: `npmjs` (registry.npmjs.org), `go-proxy` (proxy.golang.org) and `nuget-org` (api.nuget.org). Every repository uses them after its own feeds, so a later round restores from the package cache and not from the network. Each cached file has a SHA-256 check and does not change. Delete a feed to turn it off.
+
 `inject` mode gives the feed credential to agent runs. Use it only for a feed or tool that cannot use the proxy. The UI asks for a confirmation, marks the feed "Credential exposed to agent runs" and writes an audit entry. Use read-only, short-lived tokens for inject-mode feeds.
 
 ## Webhooks and the relay

@@ -54,7 +54,7 @@ Sayso has four default profiles. Each one serves one stage:
 
 | Profile | Stage |
 |---|---|
-| `review` | Reads the change and records findings. |
+| `review` | The plan, probe, sweep and ledger stages of a round: lists hypotheses, checks them, reviews the whole change and checks the open findings. |
 | `challenge` | Tries to refute each candidate finding. Use a different model family from `review` for a better check. |
 | `reply` | Answers a person in a Sayso thread, and runs `/sayso explain`. |
 | `fix` | Writes the patches for `/sayso fix`. The fix check after it uses the `challenge` profile. |

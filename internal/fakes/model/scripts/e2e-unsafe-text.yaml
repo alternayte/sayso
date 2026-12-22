@@ -1,6 +1,6 @@
 marker: '[script:e2e-unsafe-text]'
 stages:
-  review:
+  sweep:
   - tools:
     - name: record_finding
       args:

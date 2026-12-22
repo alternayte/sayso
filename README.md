@@ -13,8 +13,11 @@ People keep the final decision. Sayso never approves, never requests changes and
 
 Each push to a pull request starts a round. A round has these stages:
 
-1. `review`: the agent reads the change, its callers, consumers and tests, and records findings.
-2. `challenge`: a second session with the `challenge` profile tries to refute each candidate. Only a confirmed blocker with evidence can block.
+1. `plan`: one short session reads the diff and lists up to 8 hypotheses. A hypothesis is a suspected bug, with the files to read. After a push, most hypotheses go to the new commits.
+2. `probe`, `sweep` and `ledger`: these sessions run at the same time. Each probe checks one hypothesis and records a finding or dismisses it. The sweep reviews the whole change with the review skill. The ledger stage checks each open finding of earlier rounds.
+3. `challenge`: a session with the `challenge` profile tries to refute each candidate and removes duplicates. Only a confirmed blocker with evidence can block.
+
+The review starts at once. Toolchain, restore and setup run at the same time, and a command waits until they are done.
 
 Sayso then publishes a summary comment, inline review comments with the `COMMENT` event, and a check run named `sayso`.
 

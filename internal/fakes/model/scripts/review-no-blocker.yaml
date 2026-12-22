@@ -1,6 +1,6 @@
 marker: '[script:review-no-blocker]'
 stages:
-  review:
+  sweep:
   - tools:
     - name: record_finding
       args:

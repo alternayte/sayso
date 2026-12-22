@@ -1,6 +1,6 @@
 marker: '[script:e2e-commands]'
 stages:
-  review:
+  sweep:
   - tools:
     - name: record_finding
       args:
@@ -50,7 +50,7 @@ stages:
         - area: api/handler.go
           why: Charge calls Post
   - text: Review done.
-  review+ledger:
+  sweep+ledger:
   - tools:
     - name: set_assessment
       args:
