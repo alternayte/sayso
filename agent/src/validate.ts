@@ -154,14 +154,67 @@ export function validateAssessment(a: AssessmentInput): string | undefined {
 }
 
 export function validateChallenge(
-  c: { candidate_id: string; outcome: string; reason: string },
+  c: {
+    candidate_id: string;
+    outcome: string;
+    reason: string;
+    duplicate_of?: string;
+  },
   pending: Set<string>,
+  all: Set<string> = pending,
+  results: Map<string, { outcome: string; duplicate_of?: string }> = new Map(),
 ): string | undefined {
   if (!pending.has(c.candidate_id))
     return `${c.candidate_id} is not a candidate of this challenge, or it has a result already`;
-  if (!["confirmed", "refuted", "downgraded"].includes(c.outcome))
-    return "outcome must be confirmed, refuted or downgraded";
+  if (!["confirmed", "refuted", "downgraded", "duplicate"].includes(c.outcome))
+    return "outcome must be confirmed, refuted, downgraded or duplicate";
   if (!c.reason.trim()) return "reason is required";
+  if (c.outcome === "duplicate") {
+    const d = c.duplicate_of;
+    if (!d) return "duplicate needs duplicate_of";
+    if (d === c.candidate_id || !all.has(d))
+      return `duplicate_of ${d} is not another candidate of this challenge`;
+    const kept = results.get(d);
+    if (kept && kept.outcome !== "confirmed" && kept.outcome !== "downgraded")
+      return `duplicate_of ${d} is ${kept.outcome}; name a candidate that stays`;
+  }
+  return undefined;
+}
+
+/** maxHypotheses is the most hypotheses of a plan stage (fast review spec). */
+export const maxHypotheses = 8;
+
+export interface HypothesisInput {
+  title: string;
+  files: string[];
+  reason: string;
+  path?: string;
+  start_line?: number;
+  end_line?: number;
+}
+
+export function validateHypothesis(
+  h: HypothesisInput,
+  ctx: { head: HeadFiles; base: HeadFiles; accepted: number },
+): string | undefined {
+  if (ctx.accepted >= maxHypotheses)
+    return `${LIMIT_REACHED}: the plan already has ${maxHypotheses} hypotheses; stop now`;
+  if (!h.title.trim()) return "title is required";
+  if (h.title.length > limits.title)
+    return `title has ${h.title.length} characters; the limit is ${limits.title}`;
+  if (!h.reason.trim()) return "reason is required";
+  if (h.files.length === 0) return "give one or more files";
+  for (const f of h.files)
+    if (!ctx.head.lines(f) && !ctx.base.lines(f))
+      return `file ${f} exists at neither the head nor the base commit`;
+  if (h.path) {
+    const lines = ctx.head.lines(h.path);
+    if (!lines) return `path ${h.path} does not exist at the head commit`;
+    const start = h.start_line ?? 1;
+    const end = h.end_line ?? start;
+    if (start < 1 || end < start || end > lines.length)
+      return `lines ${start}-${end} are not in range: ${h.path} has ${lines.length} lines`;
+  }
   return undefined;
 }
 

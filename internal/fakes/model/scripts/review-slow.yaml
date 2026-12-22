@@ -1,5 +1,5 @@
 marker: '[script:review-slow]'
 stages:
-  review:
+  sweep:
   - delay_ms: 120000
     text: Still thinking.

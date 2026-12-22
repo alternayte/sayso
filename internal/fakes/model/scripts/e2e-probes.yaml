@@ -1,0 +1,58 @@
+marker: '[script:e2e-probes]'
+stages:
+  plan:
+  - tools:
+    - name: record_hypothesis
+      args:
+        title: Post accepts a negative amount
+        files: [ledger/ledger.go, api/handler.go]
+        reason: The negative check is gone, and the handler passes refunds on.
+        path: ledger/ledger.go
+        start_line: 15
+        end_line: 19
+    - name: record_hypothesis
+      args:
+        title: Balance reads race with Post
+        files: [ledger/ledger.go]
+        reason: Post and Balance share the balance field.
+  - text: Plan done.
+  probe+Hypothesis H1:
+  - tools:
+    - name: record_finding
+      args:
+        severity: major
+        category: correctness
+        title: Post accepts a negative amount
+        body: Post no longer returns ErrNegative, so a refund can drive the balance below zero.
+        path: ledger/ledger.go
+        start_line: 15
+        end_line: 19
+        evidence:
+          kind: trace
+          detail: Post adds amount without the check that returned ErrNegative.
+  - text: Probe done.
+  probe+Hypothesis H2:
+  - tools:
+    - name: dismiss_hypothesis
+      args:
+        reason: The ledger is used by one goroutine; the handler holds a lock.
+  - text: Probe done.
+  sweep:
+  - tools:
+    - name: set_assessment
+      args:
+        tldr: The change removes the negative check from Post.
+        risk: medium
+        risk_reasons:
+        - money path
+        where_to_look: []
+        impact: []
+  - text: Sweep done.
+  challenge:
+  - tools:
+    - name: challenge_result
+      args:
+        candidate_id: c1
+        outcome: confirmed
+        reason: The check is gone.
+  - text: Challenge done.

@@ -1,6 +1,6 @@
 marker: '[script:review-mcp]'
 stages:
-  review:
+  sweep:
   - tools:
     - name: mcp__catalog__catalog_search
       args:

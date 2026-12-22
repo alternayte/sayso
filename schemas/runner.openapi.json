@@ -50,11 +50,15 @@
       "Challenge": {
         "additionalProperties": false,
         "properties": {
+          "duplicate_of": {
+            "type": "string"
+          },
           "outcome": {
             "enum": [
               "confirmed",
               "refuted",
-              "downgraded"
+              "downgraded",
+              "duplicate"
             ],
             "type": "string"
           },
@@ -465,6 +469,63 @@
         ],
         "type": "object"
       },
+      "Hypothesis": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "end_line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "H\u003cn\u003e",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "finding",
+              "dismissed",
+              "incomplete"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "start_line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "files",
+          "reason",
+          "outcome"
+        ],
+        "type": "object"
+      },
       "Impact": {
         "additionalProperties": false,
         "properties": {
@@ -585,6 +646,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "max_parallel_sessions": {
+            "description": "Most stage sessions of a run that run at the same time.",
+            "format": "int64",
+            "type": "integer"
+          },
           "max_tool_calls_per_stage": {
             "format": "int64",
             "type": "integer"
@@ -603,7 +669,8 @@
           "max_tool_calls_per_stage",
           "timeout_seconds",
           "setup_timeout_seconds",
-          "challenge_min_severity"
+          "challenge_min_severity",
+          "max_parallel_sessions"
         ],
         "type": "object"
       },
@@ -832,6 +899,12 @@
           },
           "harness": {
             "$ref": "#/components/schemas/Harness"
+          },
+          "hypotheses": {
+            "items": {
+              "$ref": "#/components/schemas/Hypothesis"
+            },
+            "type": "array"
           },
           "kind": {
             "enum": [
@@ -1115,6 +1188,9 @@
           },
           "overlay": {
             "$ref": "#/components/schemas/Overlay"
+          },
+          "previous_head_sha": {
+            "type": "string"
           },
           "profiles": {
             "additionalProperties": {

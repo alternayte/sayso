@@ -227,15 +227,20 @@ func Reconcile(ctx context.Context, tx pgx.Tx, in Input) (Outcome, error) {
 	}
 
 	for _, c := range in.Result.Findings {
-		// A refuted candidate is stored withdrawn and not posted. The runtime
-		// already applied a downgrade to the severity, and turned a downgraded
-		// nit into refuted (the execution and challenge spec).
-		if c.Challenge != nil && c.Challenge.Outcome == "refuted" {
+		// A refuted candidate and a duplicate are stored withdrawn and not
+		// posted. The runtime already applied a downgrade to the severity,
+		// and turned a downgraded nit into refuted (the execution and
+		// challenge spec, the fast review spec).
+		if c.Challenge != nil && (c.Challenge.Outcome == "refuted" || c.Challenge.Outcome == "duplicate") {
 			f, err := insert(c, StatusWithdrawn, false, nil)
 			if err != nil {
 				return out, err
 			}
-			if err := Event(ctx, tx, f.ID, round, agent, "withdrawn", "challenge refuted: "+c.Challenge.Reason); err != nil {
+			reason := "challenge refuted: " + c.Challenge.Reason
+			if c.Challenge.Outcome == "duplicate" {
+				reason = "duplicate of " + c.Challenge.DuplicateOf + ": " + c.Challenge.Reason
+			}
+			if err := Event(ctx, tx, f.ID, round, agent, "withdrawn", reason); err != nil {
 				return out, err
 			}
 			out.Withdrawn = append(out.Withdrawn, f.ID)

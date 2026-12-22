@@ -49,7 +49,7 @@ var stageRe = regexp.MustCompile(`## Stage: (\w+)`)
 // step returns the step of a stage and turn. A finished script answers with
 // a final text.
 func (s *Script) step(system, prompt string, turns int) Step {
-	stage := "review"
+	stage := "sweep"
 	if m := stageRe.FindStringSubmatch(system); m != nil {
 		stage = m[1]
 	}

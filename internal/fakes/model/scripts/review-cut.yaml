@@ -1,6 +1,6 @@
 marker: '[script:review-cut]'
 stages:
-  review:
+  sweep:
   - text: I read the change and I start to write a long answer that
     stop: length
   - tools:

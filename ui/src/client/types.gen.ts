@@ -112,7 +112,8 @@ export type CaseSignal = {
 };
 
 export type Challenge = {
-    outcome: 'confirmed' | 'refuted' | 'downgraded';
+    duplicate_of?: string;
+    outcome: 'confirmed' | 'refuted' | 'downgraded' | 'duplicate';
     reason: string;
 };
 
@@ -483,6 +484,22 @@ export type HistoryBody = {
     updated_by: string;
 };
 
+export type Hypothesis = {
+    candidate_ids?: Array<string>;
+    detail?: string;
+    end_line?: number;
+    files: Array<string>;
+    /**
+     * H<n>
+     */
+    id: string;
+    outcome: 'finding' | 'dismissed' | 'incomplete';
+    path?: string;
+    reason: string;
+    start_line?: number;
+    title: string;
+};
+
 export type ImageBody = {
     default: boolean;
     /**
@@ -768,6 +785,10 @@ export type RoundBody = {
     findings: Array<FindingBody>;
     finished_at: string | null;
     head_sha: string;
+    /**
+     * The suspected bugs of the plan stage and the outcome of each probe
+     */
+    hypotheses: Array<Hypothesis>;
     id: string;
     mode: string;
     number: number;
@@ -781,6 +802,10 @@ export type RoundBody = {
     risk?: string;
     signals: Array<SignalBody>;
     skill_ref?: SkillRef;
+    /**
+     * Start and end of each stage of the agent run, from its events
+     */
+    stage_times: Array<StageTime>;
     status: string;
     steering_review?: SteeringNote;
     temporal_url?: string;
@@ -968,6 +993,13 @@ export type Smoke = {
     checks: Array<CheckResult>;
     model: string;
     response_model: string;
+};
+
+export type StageTime = {
+    duration_ms: number;
+    end: string;
+    stage: string;
+    start: string;
 };
 
 export type StatusBody = {
@@ -2512,7 +2544,7 @@ export type PreviewPromptData = {
         name: string;
     };
     query?: {
-        stage?: 'review' | 'challenge' | 'reply' | 'fix' | 'fix_check';
+        stage?: 'plan' | 'probe' | 'sweep' | 'ledger' | 'challenge' | 'reply' | 'fix' | 'fix_check';
     };
     url: '/api/v1/repositories/{owner}/{name}/prompt-preview';
 };

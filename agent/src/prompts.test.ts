@@ -8,7 +8,7 @@ function spec(over: Partial<Spec> = {}): Spec {
   return {
     run_id: "r",
     kind: "round",
-    stages: ["review"],
+    stages: ["plan", "probe", "sweep", "ledger", "challenge"],
     repository: {
       full_name: "acme/payments",
       clone_url: "",
@@ -38,6 +38,7 @@ function spec(over: Partial<Spec> = {}): Spec {
       timeout_seconds: 1800,
       setup_timeout_seconds: 600,
       challenge_min_severity: "minor",
+      max_parallel_sessions: 4,
     },
     prompts: {
       global: {
@@ -57,7 +58,7 @@ function spec(over: Partial<Spec> = {}): Spec {
 
 describe("SCN-RUN-011", () => {
   test("SCN-RUN-011 the contract comes first and guidance cannot weaken the tool rules", () => {
-    const a = assemble(spec(), "review", "# PR review skill\nLook at callers.");
+    const a = assemble(spec(), "sweep", "# PR review skill\nLook at callers.");
     expect(a.layers.map((l) => l.name)).toEqual([
       "contract",
       "global",
@@ -102,7 +103,7 @@ describe("SCN-RUN-011", () => {
           global: { version: "4", text: "Look at the money paths." },
         },
       }),
-      "review",
+      "sweep",
       "x",
     );
     expect(b.sha256).not.toBe(a.sha256);
@@ -111,11 +112,29 @@ describe("SCN-RUN-011", () => {
 
 describe("SCN-RUN-014", () => {
   test("SCN-RUN-014 execution off gives the read-only tools and the contract says so", () => {
-    expect(builtinTools(false)).toEqual(["read", "grep", "find", "ls"]);
-    expect(builtinTools(true)).toEqual(
+    expect(builtinTools(false, "probe")).toEqual([
+      "read",
+      "grep",
+      "find",
+      "ls",
+    ]);
+    expect(builtinTools(false, "sweep")).toEqual([
+      "read",
+      "grep",
+      "find",
+      "ls",
+    ]);
+    expect(builtinTools(true, "probe")).toEqual(
       expect.arrayContaining(["bash", "write", "edit"]),
     );
-    expect(assemble(spec({ execution: false }), "review", "").text).toContain(
+    expect(builtinTools(true, "plan")).toEqual(["read", "grep", "find", "ls"]);
+    expect(builtinTools(true, "ledger")).toEqual([
+      "read",
+      "grep",
+      "find",
+      "ls",
+    ]);
+    expect(assemble(spec({ execution: false }), "sweep", "").text).toContain(
       "Code execution is off",
     );
     expect(
@@ -131,7 +150,10 @@ describe("assembled prompt parity", () => {
     const root = new URL("../../tests/prompts/", import.meta.url);
     const f = JSON.parse(readFileSync(new URL("fixture.json", root), "utf8"));
     for (const stage of [
-      "review",
+      "plan",
+      "probe",
+      "sweep",
+      "ledger",
       "challenge",
       "reply",
       "fix",

@@ -23,6 +23,7 @@ import type {
   EnvironmentOk,
   Finding,
   FixResult,
+  Hypothesis,
   PromptRef,
   Result,
   SkaelManifest,
@@ -32,15 +33,20 @@ import type {
   SpecModel,
 } from "./protocol/index.js";
 import { type Pulled, pullSkael, skaelActivation } from "./skael.js";
-import { runStage, sessionsDir } from "./session.js";
+import { runStage, sessionsDir, SessionPool } from "./session.js";
 import {
   applyChallenge,
   challengeCandidates,
   challengeInput,
   fixCheckInput,
   fixInput,
+  ledgerInput,
+  planInput,
+  probeInput,
   replyInput,
-  reviewInput,
+  type RoundInput,
+  sweepInput,
+  testFolder,
 } from "./stages.js";
 import { prepareEnvironment } from "./toolchain.js";
 import {
@@ -52,8 +58,10 @@ import {
 } from "./tools.js";
 import {
   addTree,
+  commitList,
   diffOf,
   diffStat,
+  fullDiff,
   prepare,
   resetTree,
   type Workspace,
@@ -62,18 +70,38 @@ import {
 export const harness = { name: "pi", version: VERSION };
 
 const saysoToolNames: Record<Stage, string[]> = {
-  review: ["record_finding", "update_finding", "set_assessment"],
+  plan: ["record_hypothesis"],
+  probe: ["record_finding", "dismiss_hypothesis"],
+  sweep: ["record_finding", "set_assessment"],
+  ledger: ["update_finding"],
   challenge: ["challenge_result"],
   reply: ["reply"],
   fix: ["propose_patch", "skip_finding"],
   fix_check: ["fix_check_result"],
 };
 
-/** builtinTools are the pi tools of a stage. Execution off gives the read-only tools only (SI-21). */
-export function builtinTools(execution: boolean): string[] {
+/** readOnly are the pi tools that run no command and write no file. */
+const readOnly = ["read", "grep", "find", "ls"];
+
+/**
+ * builtinTools are the pi tools of a stage. Execution off gives the
+ * read-only tools only (SI-21). The plan and ledger stages read only.
+ */
+export function builtinTools(execution: boolean, stage?: Stage): string[] {
+  if (stage === "plan" || stage === "ledger") return readOnly;
   return execution
     ? ["read", "bash", "edit", "write", "grep", "find", "ls"]
-    : ["read", "grep", "find", "ls"];
+    : readOnly;
+}
+
+/** profileOf is the profile key of a stage: the stages of a round review use the review profile. */
+export function profileOf(stage: Stage): string {
+  return stage === "plan" ||
+    stage === "probe" ||
+    stage === "sweep" ||
+    stage === "ledger"
+    ? "review"
+    : stage;
 }
 
 /** workDir is /work when the runner mounts it (Kubernetes), else work/ in the run directory (process runner). */
@@ -186,7 +214,7 @@ async function resolveSkill(
         loaded: pulled.manifest.skills.map((s) => ({
           name: s.name,
           version: s.version,
-          stage: "review",
+          stage: "sweep",
         })),
         pulled,
       };
@@ -207,7 +235,8 @@ async function resolveSkill(
 }
 
 function targetsOf(spec: Spec, stage: Stage): SpecModel[] {
-  const profile = spec.profiles[stage] ?? stage;
+  const key = profileOf(stage);
+  const profile = spec.profiles[key] ?? key;
   return spec.models.filter((m) => m.profile === profile);
 }
 
@@ -340,7 +369,6 @@ async function stages(
     execution: spec.execution,
     stages: {},
   };
-  let environment: EnvironmentOk[] = [];
   const result: Result = {
     run_id: spec.run_id,
     kind: spec.kind,
@@ -364,12 +392,27 @@ async function stages(
   const openIds = spec.ledger
     .filter((l) => l.status === "open")
     .map((l) => l.id);
-  const runOne = async (
-    stage: Stage,
-    prompt: string,
-    candidates: Finding[] = [],
-    fix: { ids: string[]; dir: string } | undefined = undefined,
-  ): Promise<StageStop | undefined> => {
+  const base = headFiles(ws.base);
+  interface StageRun {
+    stage: Stage;
+    /** id names the session in events and its folders; it defaults to the stage. */
+    id?: string;
+    prompt: string;
+    candidates?: Finding[];
+    fix?: { ids: string[]; dir: string };
+    hypothesis?: Hypothesis;
+    environment?: Promise<string | undefined>;
+    pool?: SessionPool;
+  }
+  // runOne runs one stage session. A stop means the run ends; a probe never
+  // stops the run (fast review spec).
+  const runOne = async (r: StageRun): Promise<StageStop | undefined> => {
+    const { stage, prompt, hypothesis } = r;
+    const id = r.id ?? stage;
+    // A session that waited in the pool does not start after a cancel.
+    if (signal.aborted) return { exit_status: "cancelled", error: "cancelled" };
+    const candidates = r.candidates ?? [];
+    const fix = r.fix;
     const targets = targetsOf(spec, stage);
     if (targets.length === 0)
       return {
@@ -378,12 +421,22 @@ async function stages(
       };
     const assembled = assemble(spec, stage, skill.text);
     promptRef.stages[stage] = assembled.sha256;
+    const writes =
+      spec.execution && (stage === "probe" || stage === "sweep")
+        ? join(ws.head, testFolder(id))
+        : undefined;
+    if (writes) mkdirSync(writes, { recursive: true });
+    const withMcp = stage !== "plan";
     const res = await runStage({
       stage,
+      stageId: id,
       cwd: stage === "fix_check" && fix ? fix.dir : ws.head,
       workRoot: ws.root,
+      writeRoot: writes,
+      environment: r.environment,
+      pool: r.pool,
       agentDir,
-      sessionDir: join(sessionsDir(ws.root), stage),
+      sessionDir: join(sessionsDir(ws.root), id),
       systemPrompt: assembled.text,
       prompt,
       targets,
@@ -392,8 +445,11 @@ async function stages(
       extensions: [
         saysoTools({
           stage,
+          stageId: id,
           collector,
           head,
+          base,
+          hypothesis,
           headDir: ws.head,
           ledger: spec.ledger,
           execution: spec.execution,
@@ -404,7 +460,7 @@ async function stages(
           fixDir: fix?.dir,
           emit: (e) => events.emit(e),
         }),
-        mcpTools(mcp.tools),
+        ...(withMcp ? [mcpTools(mcp.tools)] : []),
         ...(spec.skael?.hook && resolved.pulled
           ? [
               skaelActivation({
@@ -423,42 +479,71 @@ async function stages(
       maxToolCalls: spec.limits.max_tool_calls_per_stage || 200,
       outputTools: saysoToolNames[stage],
       missing: () =>
-        missingOutput(stage, collector, candidates, fix?.ids, openIds),
+        missingOutput(
+          stage,
+          collector,
+          candidates,
+          fix?.ids,
+          openIds,
+          hypothesis,
+        ),
       toolNames: [
-        ...builtinTools(spec.execution),
+        ...builtinTools(spec.execution, stage),
         ...saysoToolNames[stage],
-        ...mcpNames,
+        ...(withMcp ? mcpNames : []),
       ],
       emit: (e) => events.emit(e),
       signal,
     });
     if (signal.aborted) return { exit_status: "cancelled", error: "cancelled" };
-    const missing = missingOutput(stage, collector, candidates, fix?.ids);
+    const missing = missingOutput(
+      stage,
+      collector,
+      candidates,
+      fix?.ids,
+      [],
+      hypothesis,
+    );
     if (res.error)
       events.emit({
-        stage,
+        stage: id,
         type: "error",
         name: "stage",
         status: "failed",
         preview: res.error,
       });
+    if (res.limitReached) (result.tool_limit_stages ??= []).push(id);
+    if (stage === "probe" || stage === "plan") {
+      // A lost hypothesis does not lose the round, and a failed plan leaves
+      // the sweep to review the change.
+      if (hypothesis && missing)
+        hypothesis.detail = res.error
+          ? `the probe failed: ${res.error}`
+          : `${missing} after a reminder${res.reminded ? ` (${res.reminded})` : ""}`;
+      return undefined;
+    }
     // A model error is the cause; the missing output only follows from it.
     if (missing && res.error)
-      return { exit_status: "failed", error: `${stage}: ${res.error}` };
+      return { exit_status: "failed", error: `${id}: ${res.error}` };
     if (missing)
       return {
         exit_status: res.limitReached ? "limit_reached" : "incomplete_output",
-        error: `${stage}: ${missing} after a reminder${
+        error: `${id}: ${missing} after a reminder${
           res.reminded ? ` (${res.reminded})` : ""
         }`,
       };
-    if (res.limitReached) (result.tool_limit_stages ??= []).push(stage);
+    if (res.error && stage === "ledger")
+      return { exit_status: "failed", error: `${id}: ${res.error}` };
     return undefined;
   };
 
   try {
     if (spec.kind === "round") {
-      let note: string | undefined;
+      // The review starts at once. Toolchain, restore and setup run at the
+      // same time, and a bash call waits for them (fast review spec).
+      let environment: Promise<string | undefined> | undefined;
+      const envStop = new AbortController();
+      const envSteps: EnvironmentOk[] = [];
       if (spec.execution) {
         Object.assign(
           process.env,
@@ -466,41 +551,113 @@ async function stages(
             events.emit(e),
           ),
         );
-        const prepared = await prepareEnvironment(
+        environment = prepareEnvironment(
           ws.head,
           spec.overlay,
           spec.limits.setup_timeout_seconds || 600,
           (e) => events.emit(e),
+          envSteps,
+          envStop.signal,
+        ).then(
+          (prepared) => {
+            Object.assign(process.env, prepared.env);
+            return prepared.note;
+          },
+          (e: unknown) =>
+            `Build environment not available: ${e instanceof Error ? e.message : String(e)}`,
         );
-        environment = prepared.steps;
-        note = prepared.note;
-        Object.assign(process.env, prepared.env);
       }
-      const diff = await diffStat(ws, spec.base_sha, spec.head_sha);
-      const missing = await runOne("review", reviewInput(spec, diff, note));
-      if (missing) return missing;
-      const candidates = challengeCandidates(
-        collector.findings,
-        spec.limits.challenge_min_severity || "minor",
+      const stat = await diffStat(ws, spec.base_sha, spec.head_sha);
+      const input: RoundInput = {
+        stat: stat.stat,
+        files: stat.files,
+        diff: await fullDiff(ws, spec.base_sha, spec.head_sha),
+        commits: await commitList(ws, spec.base_sha, spec.head_sha),
+        sinceDiff: ws.sinceDiff,
+      };
+      const pool = new SessionPool(spec.limits.max_parallel_sessions || 4);
+      // Submit order is start order: the plan first, then the sweep and the
+      // ledger stage, then the probes when the plan ends.
+      const plan = pool.run(() =>
+        runOne({
+          stage: "plan",
+          prompt: planInput(spec, input),
+          environment,
+          pool,
+        }),
       );
-      if (candidates.length > 0) {
-        const missingC = await runOne(
-          "challenge",
-          challengeInput(candidates, diff),
-          candidates,
+      const sweep = pool.run(() =>
+        runOne({
+          stage: "sweep",
+          prompt: sweepInput(spec, input, "sweep"),
+          environment,
+          pool,
+        }),
+      );
+      const ledger = openIds.length
+        ? pool.run(() =>
+            runOne({
+              stage: "ledger",
+              prompt: ledgerInput(spec, input),
+              environment,
+              pool,
+            }),
+          )
+        : Promise.resolve(undefined);
+      const probes = plan.then(async (stop) => {
+        if (stop) return [stop];
+        return Promise.all(
+          collector.hypotheses.map((h) =>
+            pool.run(() =>
+              runOne({
+                stage: "probe",
+                id: `probe-${h.id}`,
+                prompt: probeInput(spec, input, h, `probe-${h.id}`),
+                hypothesis: h,
+                environment,
+                pool,
+              }),
+            ),
+          ),
         );
-        if (missingC) {
-          // The review stage finished: its findings go back unchallenged,
-          // for the round preview only.
-          result.findings = collector.findings;
-          result.assessment = collector.assessment;
-          return { ...missingC, result };
+      });
+      try {
+        const stops = [await sweep, await ledger, ...(await probes)];
+        result.hypotheses = collector.hypotheses;
+        const stop = stops.find((x) => x !== undefined);
+        if (stop) return { ...stop, result };
+        const candidates = challengeCandidates(
+          collector.findings,
+          spec.limits.challenge_min_severity || "minor",
+        );
+        if (candidates.length > 0) {
+          const missingC = await runOne({
+            stage: "challenge",
+            prompt: challengeInput(candidates, { stat: input.stat }),
+            candidates,
+            environment,
+          });
+          if (missingC) {
+            // The review stages finished: their findings go back
+            // unchallenged, for the round preview only.
+            result.findings = collector.findings;
+            result.assessment = collector.assessment;
+            return { ...missingC, result };
+          }
         }
+        result.assessment = collector.assessment;
+        result.findings = applyChallenge(
+          collector.findings,
+          collector.challenge,
+        );
+        result.ledger_updates = collector.updates;
+      } finally {
+        // Steps that did not finish are stopped, so no process of the
+        // repository outlives the run.
+        envStop.abort();
+        await environment;
+        result.environment = envSteps;
       }
-      result.assessment = collector.assessment;
-      result.findings = applyChallenge(collector.findings, collector.challenge);
-      result.ledger_updates = collector.updates;
-      result.environment = environment;
     } else if (spec.kind === "reply") {
       if (spec.reply && !spec.reply.diff)
         spec.reply.diff = await diffOf(
@@ -509,15 +666,19 @@ async function stages(
           spec.head_sha,
           spec.reply.finding.path,
         );
-      const missing = await runOne("reply", replyInput(spec));
+      const missing = await runOne({
+        stage: "reply",
+        prompt: replyInput(spec),
+      });
       if (missing) return missing;
       result.reply = collector.reply;
     } else if (spec.kind === "fix") {
       const ids = spec.fix!.findings.map((t) => t.finding.id);
       const dir = await addTree(ws, "fix", spec.head_sha);
-      const missing = await runOne("fix", fixInput(spec, dir), [], {
-        ids,
-        dir,
+      const missing = await runOne({
+        stage: "fix",
+        prompt: fixInput(spec, dir),
+        fix: { ids, dir },
       });
       if (missing) return missing;
       const results = new Map<string, FixResult>();
@@ -526,12 +687,11 @@ async function stages(
       let kept = collector.patches;
       if (kept.length) {
         const checked = kept.map((p) => p.finding_id);
-        const missingC = await runOne(
-          "fix_check",
-          fixCheckInput(spec, kept, dir),
-          [],
-          { ids: checked, dir },
-        );
+        const missingC = await runOne({
+          stage: "fix_check",
+          prompt: fixCheckInput(spec, kept, dir),
+          fix: { ids: checked, dir },
+        });
         if (missingC) return missingC;
         kept = kept.filter((p) => {
           const r = collector.fixChecks.get(p.finding_id)!;
@@ -583,7 +743,7 @@ async function stages(
   }
   if (collector.limitReached)
     events.emit({
-      stage: "review",
+      stage: "sweep",
       type: "note",
       name: "limit_reached",
       status: "limit_reached",

@@ -34,7 +34,7 @@ func TestSCN_CFG_011_GuidanceVersionsPreviewAndPromptRef(t *testing.T) {
 	pr := e.script(t, "e2e-caller", map[string]string{"ledger/ledger.go": noCheck})
 
 	var pv guidance.PreviewBody
-	if code := apptest.JSON(t, admin, http.MethodGet, e.Base+"/api/v1/repositories/acme/payments/prompt-preview?stage=review", nil, &pv); code != http.StatusOK {
+	if code := apptest.JSON(t, admin, http.MethodGet, e.Base+"/api/v1/repositories/acme/payments/prompt-preview?stage=sweep", nil, &pv); code != http.StatusOK {
 		t.Fatalf("preview: %d", code)
 	}
 	var names []string
@@ -64,7 +64,7 @@ func TestSCN_CFG_011_GuidanceVersionsPreviewAndPromptRef(t *testing.T) {
 	if ref.Global != "2" || ref.Repository != "1" {
 		t.Fatalf("prompt_ref versions: %s", raw)
 	}
-	if ref.Stages["review"] != pv.Prompt.SHA256 {
-		t.Fatalf("prompt_ref review hash %s, preview %s", ref.Stages["review"], pv.Prompt.SHA256)
+	if ref.Stages["sweep"] != pv.Prompt.SHA256 {
+		t.Fatalf("prompt_ref sweep hash %s, preview %s", ref.Stages["sweep"], pv.Prompt.SHA256)
 	}
 }

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cancelRoundMutation, getRoundOptions, getRoundQueryKey, saveSteeringReviewMutation } from "@/client/@tanstack/react-query.gen";
-import type { Annotation, Finding, SignalBody, SteeringNote } from "@/client/types.gen";
+import type { Annotation, Finding, Hypothesis, SignalBody, StageTime, SteeringNote } from "@/client/types.gen";
 import { Input } from "@/components/ui/input";
 import { atLeast } from "@/lib/session";
 import { Button, ErrorAlert, PageHead } from "@/components/app-ui";
@@ -110,7 +110,7 @@ const levelTone = { failure: "danger", warning: "warning", notice: undefined } a
 function Annotations({ items }: { items?: Annotation[] | null }) {
   if (!items?.length) return null;
   return (
-    <section aria-label={t("round.annotations")} className="grid gap-2 border-t border-hairline pt-4">
+    <section aria-label={t("round.annotations")} className="grid min-w-0 grid-cols-1 gap-2 border-t border-hairline pt-4">
       <h3 className="t-label">{t("round.annotations")}</h3>
       <ul className="grid gap-1.5 text-[13px]">
         {items.map((a) => (
@@ -162,6 +162,87 @@ function Unchallenged({ findings }: { findings: Finding[] }) {
           ))}
         </TableBody>
       </Table>
+    </Card>
+  );
+}
+
+const outcomeTone: Record<string, "warning" | "danger" | undefined> = { finding: "warning", dismissed: undefined, incomplete: "danger" };
+
+/** Plan lists the hypotheses of the plan stage with the outcome of each probe (fast review spec). */
+function Plan({ hypotheses }: { hypotheses: Hypothesis[] }) {
+  return (
+    <Card className="overflow-x-auto">
+      <CardHeader>
+        <CardTitle>{t("round.plan")}</CardTitle>
+      </CardHeader>
+      <p className="t-hint px-4 pt-3">{hypotheses.length ? t("round.plan.note") : t("round.plan.none")}</p>
+      {hypotheses.length ? (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("round.plan.id")}</TableHead>
+              <TableHead>{t("round.plan.title")}</TableHead>
+              <TableHead>{t("round.plan.outcome")}</TableHead>
+              <TableHead>{t("round.plan.detail")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {hypotheses.map((h) => (
+              <TableRow key={h.id}>
+                <TableCell className="t-value">{h.id}</TableCell>
+                <TableCell className="min-w-[16rem]">
+                  <span className="grid gap-1">
+                    <span className="text-ink">{h.title}</span>
+                    <span className="t-hint">{h.files.join(", ")}</span>
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <Badge tone={outcomeTone[h.outcome]}>{t(`round.plan.outcome.${h.outcome}`)}</Badge>
+                </TableCell>
+                <TableCell className="min-w-[16rem] t-hint">
+                  {h.outcome === "finding" && h.candidate_ids?.length
+                    ? t("round.plan.candidates", { ids: h.candidate_ids.join(", ") })
+                    : (h.detail ?? "")}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      ) : null}
+    </Card>
+  );
+}
+
+function seconds(ms: number): string {
+  return ms < 10000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`;
+}
+
+/** StageTimes shows when each stage of the agent run started and how long it ran, on one time axis. */
+function StageTimes({ stages }: { stages: StageTime[] }) {
+  const start = Math.min(...stages.map((s) => Date.parse(s.start)));
+  const end = Math.max(...stages.map((s) => Date.parse(s.end)));
+  const span = Math.max(1, end - start);
+  return (
+    <Card className="grid gap-3 p-4">
+      <h2 className="t-section">{t("round.stages")}</h2>
+      <ol aria-label={t("round.stages.label")} className="grid gap-2 text-[13px]">
+        {stages.map((s) => (
+          <li key={s.stage} className="grid grid-cols-[7rem_1fr_4rem] items-center gap-3">
+            <span className="t-value truncate text-ink">{s.stage}</span>
+            <span className="relative h-2 rounded-full bg-raised">
+              <span
+                className="absolute inset-y-0 rounded-full bg-mute"
+                ref={(el) => {
+                  if (!el) return;
+                  el.style.setProperty("left", `${((Date.parse(s.start) - start) / span) * 100}%`);
+                  el.style.setProperty("width", `${Math.max(1, (s.duration_ms / span) * 100)}%`);
+                }}
+              />
+            </span>
+            <span className="t-hint tabular text-right">{seconds(s.duration_ms)}</span>
+          </li>
+        ))}
+      </ol>
     </Card>
   );
 }
@@ -273,6 +354,10 @@ function Round() {
               </Table>
             </Card>
           ) : null}
+          {q.data.agent_run_id && !liveStatus(q.data.status) && q.data.stage_times.some((s) => s.stage === "plan") ? (
+            <Plan hypotheses={q.data.hypotheses} />
+          ) : null}
+          {q.data.stage_times.length ? <StageTimes stages={q.data.stage_times} /> : null}
           <SteeringCard id={id} signals={q.data.signals} saved={q.data.steering_review} canEdit={atLeast(me.role, "maintainer")} />
           {q.data.preview ? (
             <Card>
@@ -280,13 +365,17 @@ function Round() {
                 <CardTitle>{t("round.output")}</CardTitle>
               </CardHeader>
               <div className="grid gap-4 p-4">
-                <section aria-label={t("round.output.summary")} className="grid gap-2">
+                <section aria-label={t("round.output.summary")} className="grid min-w-0 grid-cols-1 gap-2">
                   <h3 className="t-label">{t("round.output.summary")}</h3>
                   <SafeMarkdown text={q.data.preview.summary} />
                 </section>
                 <Annotations items={q.data.preview.annotations} />
                 {q.data.preview.comments.map((c) => (
-                  <section key={c.finding_id} aria-label={`${c.path}:${c.line}`} className="grid gap-2 border-t border-hairline pt-4">
+                  <section
+                    key={c.finding_id}
+                    aria-label={`${c.path}:${c.line}`}
+                    className="grid min-w-0 grid-cols-1 gap-2 border-t border-hairline pt-4"
+                  >
                     <h3 className="t-value text-ink">
                       {c.path}:{c.line}
                     </h3>

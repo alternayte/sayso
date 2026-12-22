@@ -23,6 +23,7 @@ import (
 	"github.com/alternayte/sayso/internal/app/apptest"
 	"github.com/alternayte/sayso/internal/audit"
 	fakegh "github.com/alternayte/sayso/internal/fakes/github"
+	fakemodel "github.com/alternayte/sayso/internal/fakes/model"
 	"github.com/alternayte/sayso/internal/review"
 	"github.com/alternayte/sayso/internal/review/signals"
 	"github.com/alternayte/sayso/internal/runner"
@@ -32,6 +33,8 @@ import (
 type env struct {
 	*apptest.Env
 	sr *runnertest.Scripted
+	// model is the fake model of an env with the real agent.
+	model *fakemodel.Fake
 }
 
 // lookGood is a result with an assessment and no findings.

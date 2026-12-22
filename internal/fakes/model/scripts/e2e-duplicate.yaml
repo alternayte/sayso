@@ -1,0 +1,65 @@
+marker: '[script:e2e-duplicate]'
+stages:
+  plan:
+  - tools:
+    - name: record_hypothesis
+      args:
+        title: Post accepts a negative amount
+        files: [ledger/ledger.go]
+        reason: The negative check is gone.
+  - text: Plan done.
+  probe+Hypothesis H1:
+  - tools:
+    - name: record_finding
+      args:
+        severity: major
+        category: correctness
+        title: Post accepts a negative amount
+        body: Post no longer returns ErrNegative for a negative amount.
+        path: ledger/ledger.go
+        start_line: 15
+        end_line: 19
+        evidence:
+          kind: trace
+          detail: Post adds amount without the check.
+  - text: Probe done.
+  sweep:
+  # The probe records first, so its candidate is c1.
+  - delay_ms: 6000
+    tools:
+    - name: record_finding
+      args:
+        severity: major
+        category: correctness
+        title: Negative amounts reach the balance
+        body: A negative amount passes Post and lowers the balance.
+        path: ledger/ledger.go
+        start_line: 15
+        end_line: 19
+        evidence:
+          kind: reasoning
+          detail: The check is gone.
+  - tools:
+    - name: set_assessment
+      args:
+        tldr: The change removes the negative check from Post.
+        risk: medium
+        risk_reasons:
+        - money path
+        where_to_look: []
+        impact: []
+  - text: Sweep done.
+  challenge:
+  - tools:
+    - name: challenge_result
+      args:
+        candidate_id: c1
+        outcome: confirmed
+        reason: The check is gone.
+    - name: challenge_result
+      args:
+        candidate_id: c2
+        outcome: duplicate
+        duplicate_of: c1
+        reason: Same issue as c1, with weaker evidence.
+  - text: Challenge done.

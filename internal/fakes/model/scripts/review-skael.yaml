@@ -1,6 +1,6 @@
 marker: '[script:review-skael]'
 stages:
-  review:
+  sweep:
   - tools:
     - name: read
       args:

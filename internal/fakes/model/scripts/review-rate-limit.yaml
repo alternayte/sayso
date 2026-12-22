@@ -1,0 +1,48 @@
+marker: '[script:review-rate-limit]'
+stages:
+  plan:
+  - tools:
+    - name: record_hypothesis
+      args:
+        title: Post accepts any amount
+        files: [ledger/ledger.go]
+        reason: Post has no bound on the amount.
+    - name: record_hypothesis
+      args:
+        title: Balance can overflow
+        files: [ledger/ledger.go]
+        reason: The balance is an int64 sum.
+  # The SDK retries a 429 twice before the session sees it, so the plan
+  # ends after the hold starts.
+  - delay_ms: 6000
+    text: Plan done.
+  probe+Hypothesis H1:
+  - tools:
+    - name: dismiss_hypothesis
+      args:
+        reason: The bound is in the handler.
+  - text: Probe done.
+  probe+Hypothesis H2:
+  - tools:
+    - name: dismiss_hypothesis
+      args:
+        reason: Amounts are cents below 2^53.
+  - text: Probe done.
+  # The first sweep call gets a 429; the retry after the wait succeeds.
+  sweep:
+  - status: 429
+  sweep+failed with a rate limit:
+  - delay_ms: 8000
+    tools: &assess
+    - name: set_assessment
+      args:
+        tldr: The change is small.
+        risk: low
+        risk_reasons:
+        - small change
+        where_to_look: []
+        impact: []
+  # pi can count the failed call as a turn, so both first steps wait.
+  - delay_ms: 8000
+    tools: *assess
+  - text: Sweep done.

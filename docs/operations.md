@@ -120,6 +120,7 @@ Admins change settings on Settings → General. Sayso keeps each version with th
 | `setup_timeout_minutes` | 10 | Shared time limit of toolchain, restore and setup steps. |
 | `max_findings_per_round` | 25 | Findings in one round. |
 | `max_tool_calls_per_stage` | 200 | Tool calls in one stage. A stage that ends without its required tool calls gets one reminder, which may call only the Sayso tools of the stage. A round that reaches the limit says in its summary that the review can be incomplete. |
+| `max_parallel_sessions` | 4 | Stage sessions of one agent run at the same time: the plan, probes, sweep and ledger stage. A provider rate limit holds back new sessions until a model call succeeds again. |
 | `max_inline_comments` | 10 | Inline comments in one round. The other findings are annotations of the check run. |
 | `max_fix_batch` | 10 | Findings in one `/sayso fix`. `.sayso.yml` can lower it. A fix run gets the round time limit and the tool call limit for each finding. |
 | `match_similarity` | 0.6 | Title similarity at which a new finding repeats an old one. |
@@ -129,6 +130,24 @@ Admins change settings on Settings → General. Sayso keeps each version with th
 | `event_index_retention_days` | 400 | Retention of the event index. |
 | `register_temporal_namespace` | `true` | Register the Temporal namespace at start when it is missing. |
 | `skael_url`, `skael_default_set`, `skael_allowed_sets`, `skael_review_skill`, `skael_activation_hook` | | Skael. See [skills.md](skills.md#skael). |
+
+## Evaluate a model
+
+`just eval` reviews a set of acme pull requests with seeded bugs against a real model provider. It needs Docker. It is not part of `just check`.
+
+Set these variables before you run it:
+
+| Variable | Use |
+|---|---|
+| `SAYSO_EVAL_BASE_URL` | Base URL of the provider. Required. |
+| `SAYSO_EVAL_MODEL` | Model ID. Required. |
+| `SAYSO_EVAL_KEY` | API key of the provider. |
+| `SAYSO_EVAL_API` | API type. The default is `openai-completions`. |
+| `SAYSO_EVAL_AUTH` | Authentication style. The default is `bearer`. |
+| `SAYSO_EVAL_PRICE_IN`, `SAYSO_EVAL_PRICE_OUT` | USD for each million input and output tokens. The default is 0. |
+| `SAYSO_EVAL_EXECUTION` | `on` turns code execution on. The default is `off`. |
+
+The report has one JSON line for each case in `eval.jsonl` in the reports folder. Each line has the catch rate, the false positives, the seconds from the push to the verdict, and the cost. A finding catches a seeded bug when it names the same file and its lines overlap the bug. A finding that catches no seeded bug counts as a false positive. Nits do not count.
 
 ## Configuration as YAML
 

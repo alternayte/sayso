@@ -1,6 +1,6 @@
 marker: '[script:review-gomod]'
 stages:
-  review:
+  sweep:
   - tools:
     - name: bash
       args:

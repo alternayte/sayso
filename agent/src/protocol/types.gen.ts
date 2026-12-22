@@ -13,7 +13,8 @@ export type Assessment = {
 };
 
 export type Challenge = {
-    outcome: 'confirmed' | 'refuted' | 'downgraded';
+    duplicate_of?: string;
+    outcome: 'confirmed' | 'refuted' | 'downgraded' | 'duplicate';
     reason: string;
 };
 
@@ -146,6 +147,22 @@ export type HeartbeatBody = {
     cancel: boolean;
 };
 
+export type Hypothesis = {
+    candidate_ids?: Array<string>;
+    detail?: string;
+    end_line?: number;
+    files: Array<string>;
+    /**
+     * H<n>
+     */
+    id: string;
+    outcome: 'finding' | 'dismissed' | 'incomplete';
+    path?: string;
+    reason: string;
+    start_line?: number;
+    title: string;
+};
+
 export type Impact = {
     area: string;
     why: string;
@@ -180,6 +197,10 @@ export type LedgerUpdate = {
 export type Limits = {
     challenge_min_severity: 'blocker' | 'major' | 'minor' | 'nit';
     max_findings: number;
+    /**
+     * Most stage sessions of a run that run at the same time.
+     */
+    max_parallel_sessions: number;
     max_tool_calls_per_stage: number;
     setup_timeout_seconds: number;
     timeout_seconds: number;
@@ -248,6 +269,7 @@ export type Result = {
     findings?: Array<Finding>;
     fix_results?: Array<FixResult>;
     harness: Harness;
+    hypotheses?: Array<Hypothesis>;
     kind: 'round' | 'reply' | 'fix' | 'noop';
     ledger_updates?: Array<LedgerUpdate>;
     patches?: Array<Patch>;
@@ -326,6 +348,7 @@ export type Spec = {
      */
     models: Array<SpecModel>;
     overlay: Overlay;
+    previous_head_sha?: string;
     /**
      * Profile of each stage.
      */

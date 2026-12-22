@@ -127,10 +127,13 @@ func load(name string) string {
 // that both produce the same text.
 func Assemble(p runner.Prompts, overlayInstructions string, execution bool, stage, skill string) Assembled {
 	contract := load("contract.md") + "\n\n" + load(stage+".md")
+	// Probes and the sweep can prove a finding with a test; the other stages
+	// only hear that execution is off.
+	reviewing := stage == "probe" || stage == "sweep"
 	switch {
-	case stage == "review" && execution:
+	case reviewing && execution:
 		contract += "\n\n" + load("review-exec.md")
-	case stage == "review" || !execution:
+	case !execution:
 		contract += "\n\n" + load("review-noexec.md")
 	}
 	a := Assembled{Layers: []AssembledLayer{{Name: "contract", Text: contract}}}
