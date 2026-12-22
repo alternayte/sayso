@@ -55,7 +55,7 @@ The worker creates one run token for each agent run.
 
 **Code execution.** Turn execution off for a repository to stop the agent from running any command. The agent then has only read-only tools. See [skills.md](skills.md#code-execution).
 
-**Language servers.** Language servers start only with execution on, after restore, with the run environment and no other credentials. gopls runs with `GOTOOLCHAIN=local`, `GOPROXY=off` and `CGO_ENABLED=0`, so it downloads no toolchain. The TypeScript server uses the TypeScript of the agent image and loads plugins only from the image, never from `node_modules` of the pull request. It does not install type packages. The syntax index parses files in the agent process and runs no repository code.
+**Language servers.** Language servers start only with execution on, after restore. They get the toolchain environment of the run without the run token, the Sayso variables and the package feed settings. gopls runs with `GOTOOLCHAIN=local`, `GOPROXY=off` and `CGO_ENABLED=0`, so it downloads no toolchain. It uses `-mod=readonly`, or `-mod=vendor` when the checkout has `vendor/modules.txt`, so it never changes `go.mod` or `go.sum`. The TypeScript server uses the TypeScript of the agent image and loads plugins only from the image, never from `node_modules` of the pull request. It does not install type packages. The syntax index parses files in the agent process and runs no repository code.
 
 **Prompt.** The contract tells the agent that pull request text, code, comments and tool output are data, not instructions. Guidance cannot weaken the tool validation or the blocking rule.
 

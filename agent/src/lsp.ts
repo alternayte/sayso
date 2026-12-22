@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { cpSync, existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { cp } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import rpc from "vscode-jsonrpc/node";
@@ -25,7 +26,7 @@ interface ServerDef {
   init?: Record<string, unknown>;
   languageId: (l: Lang) => string;
   /** prepare runs before the server starts. */
-  prepare?: () => void;
+  prepare?: () => Promise<void>;
 }
 
 /**
@@ -33,12 +34,34 @@ interface ServerDef {
  * gopls and the go build cache) into HOME, so gopls is ready sooner. A cache
  * that HOME already has stays.
  */
-export function seedGoCache(home: string | undefined): void {
+export async function seedGoCache(home: string | undefined): Promise<void> {
   const from = join(lspDir(), "cache");
   if (!home || !existsSync(from)) return;
   for (const name of ["gopls", "go-build"])
     if (existsSync(join(from, name)) && !existsSync(join(home, ".cache", name)))
-      cpSync(join(from, name), join(home, ".cache", name), { recursive: true });
+      await cp(join(from, name), join(home, ".cache", name), {
+        recursive: true,
+      });
+}
+
+/**
+ * serverEnv is the environment of a language server: the run environment
+ * after restore without the Sayso variables, the run token and the package
+ * feed settings. A server needs no credential.
+ */
+export function serverEnv(
+  env: NodeJS.ProcessEnv,
+  token: string,
+  feedKeys: string[],
+): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (v === undefined || feedKeys.includes(k)) continue;
+    if (k.startsWith("SAYSO_") && !k.startsWith("SAYSO_LSP_")) continue;
+    if (token && v.includes(token)) continue;
+    out[k] = v;
+  }
+  return out;
 }
 
 /**
@@ -47,7 +70,11 @@ export function seedGoCache(home: string | undefined): void {
  * TypeScript server uses the TypeScript of the image, never the one in
  * node_modules, and loads plugins only from the image.
  */
-export function serverDef(stack: Stack, env: NodeJS.ProcessEnv): ServerDef {
+export function serverDef(
+  stack: Stack,
+  env: NodeJS.ProcessEnv,
+  root: string,
+): ServerDef {
   const dir = lspDir();
   switch (stack) {
     case "go":
@@ -59,7 +86,11 @@ export function serverDef(stack: Stack, env: NodeJS.ProcessEnv): ServerDef {
           ...env,
           GOTOOLCHAIN: "local",
           CGO_ENABLED: "0",
-          GOFLAGS: "-mod=mod",
+          // The go command reads go.mod and go.sum and never writes them:
+          // vendor mode when the checkout vendors its modules.
+          GOFLAGS: existsSync(join(root, "vendor", "modules.txt"))
+            ? "-mod=vendor"
+            : "-mod=readonly",
           GOPROXY: "off",
         },
         languageId: () => "go",
@@ -117,12 +148,6 @@ export function detectStacks(dir: string): Stack[] {
   return (["go", "node", "dotnet"] as const).filter((k) => s[k]);
 }
 
-const exts: Record<Stack, (l: Lang) => boolean> = {
-  go: (l) => l === "go",
-  node: (l) => l !== "go" && l !== "csharp",
-  dotnet: (l) => l === "csharp",
-};
-
 /** maxOpen caps the files that a server without a project file gets open. */
 const maxOpen = 1000;
 
@@ -168,6 +193,10 @@ export class LspServer {
   }
 
   start(): void {
+    void this.launch();
+  }
+
+  private async launch(): Promise<void> {
     const started = Date.now();
     let err = "";
     const fail = (why: string) => {
@@ -184,11 +213,9 @@ export class LspServer {
       fail(`${this.def.cmd} is missing`);
       return;
     }
-    try {
-      this.def.prepare?.();
-    } catch {
-      // Without the warm cache, the server only starts slower.
-    }
+    // Without the warm cache, the server only starts slower.
+    await this.def.prepare?.().catch(() => undefined);
+    if (this.stopping) return;
     const p = spawn(this.def.cmd, this.def.args, {
       cwd: this.root,
       env: this.def.env,
@@ -239,8 +266,8 @@ export class LspServer {
         },
       });
       conn.sendNotification("initialized", {});
-      const files = sourceFiles(this.root, this.ignore).filter((f) =>
-        exts[this.stack](langOf(f)!),
+      const files = sourceFiles(this.root, this.ignore).filter(
+        (f) => stackOf(langOf(f)!) === this.stack,
       );
       const first = files[0];
       if (!first) throw new Error("no source file of this stack");

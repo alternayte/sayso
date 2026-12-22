@@ -1,5 +1,5 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { SyntaxIndex } from "./syntax.js";
+import { SyntaxIndex, type SyntaxQuery, syntaxQueries } from "./syntax.js";
 
 /**
  * The worker builds the syntax index off the main thread and answers
@@ -7,13 +7,7 @@ import { SyntaxIndex } from "./syntax.js";
  */
 const { dir, ignore } = workerData as { dir: string; ignore: string[] };
 const port = parentPort!;
-const queries = new Set([
-  "definition",
-  "references",
-  "callers",
-  "implementations",
-  "enclosing",
-]);
+const queries = new Set<string>(syntaxQueries);
 const started = Date.now();
 try {
   const idx = await SyntaxIndex.build(dir, ignore);
@@ -24,12 +18,12 @@ try {
   });
   port.on(
     "message",
-    (m: { id: number; method: keyof SyntaxIndex; args: unknown[] }) => {
+    async (m: { id: number; method: SyntaxQuery; args: unknown[] }) => {
       try {
         if (!queries.has(m.method))
           throw new Error(`unknown query ${m.method}`);
         const fn = idx[m.method] as (...a: unknown[]) => unknown;
-        port.postMessage({ id: m.id, result: fn.apply(idx, m.args) });
+        port.postMessage({ id: m.id, result: await fn.apply(idx, m.args) });
       } catch (e) {
         port.postMessage({
           id: m.id,

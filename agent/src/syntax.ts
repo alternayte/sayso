@@ -271,8 +271,29 @@ function fnName(n: Node, fam: Family): string | undefined {
  * SyntaxIndex matches symbols by name and syntax (code intelligence spec).
  * It parses files only; it runs no process and no repository code.
  */
+/** IndexTool is a code intelligence tool that the syntax index answers. */
+export type IndexTool =
+  "definition" | "references" | "callers" | "implementations";
+
+/** syntaxQueries are the methods that the index worker answers. */
+export const syntaxQueries = ["lookup", "enclose", "column"] as const;
+export type SyntaxQuery = (typeof syntaxQueries)[number];
+
+/** dedupe keeps the first location of each path and line. */
+export function dedupe(all: Loc[]): Loc[] {
+  const seen = new Set<string>();
+  return all.filter((l) => {
+    const k = `${l.path}:${l.line}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
 export class SyntaxIndex {
   files = 0;
+  private dir = "";
+  private langs = new Map<Lang, Language>();
   private decls = new Map<string, Decl[]>();
   private refs = new Map<string, Loc[]>();
   private calls = new Map<string, Loc[]>();
@@ -282,18 +303,12 @@ export class SyntaxIndex {
 
   static async build(dir: string, ignore: string[] = []): Promise<SyntaxIndex> {
     await Parser.init();
-    const require = createRequire(import.meta.url);
-    const langs = new Map<Lang, Language>();
     const idx = new SyntaxIndex();
+    idx.dir = dir;
     const parser = new Parser();
     for (const path of sourceFiles(dir, ignore)) {
       const lang = langOf(path)!;
-      let language = langs.get(lang);
-      if (!language) {
-        language = await Language.load(require.resolve(grammars[lang]));
-        langs.set(lang, language);
-      }
-      parser.setLanguage(language);
+      parser.setLanguage(await idx.language(lang));
       let text: string;
       try {
         text = readFileSync(join(dir, path), "utf8");
@@ -308,6 +323,84 @@ export class SyntaxIndex {
     }
     parser.delete();
     return idx;
+  }
+
+  private async language(lang: Lang): Promise<Language> {
+    let l = this.langs.get(lang);
+    if (!l) {
+      const require = createRequire(import.meta.url);
+      l = await Language.load(require.resolve(grammars[lang]));
+      this.langs.set(lang, l);
+    }
+    return l;
+  }
+
+  /**
+   * lookup answers one tool by name: the locations without duplicates, at
+   * most max of them with their enclosing function, and the total count.
+   */
+  lookup(
+    tool: IndexTool,
+    name: string,
+    fam: Family,
+    max: number,
+  ): { total: number; locs: Loc[] } {
+    const all = dedupe(this[tool](name, fam));
+    return {
+      total: all.length,
+      locs: all
+        .slice(0, max)
+        .map((l) => (l.fn ? l : { ...l, fn: this.enclosing(l.path, l.line) })),
+    };
+  }
+
+  /** enclose names the enclosing function of each location. */
+  enclose(locs: Loc[]): (string | undefined)[] {
+    return locs.map((l) => this.enclosing(l.path, l.line));
+  }
+
+  /**
+   * column is the 0-based column of the identifier name on a line, from the
+   * syntax tree, so a name in a string or a comment does not count.
+   */
+  async column(
+    path: string,
+    line: number,
+    name: string,
+  ): Promise<number | undefined> {
+    const lang = langOf(path);
+    if (!lang) return undefined;
+    let text: string;
+    try {
+      text = readFileSync(join(this.dir, path), "utf8");
+    } catch {
+      return undefined;
+    }
+    const parser = new Parser();
+    parser.setLanguage(await this.language(lang));
+    const tree = parser.parse(text);
+    parser.delete();
+    if (!tree) return undefined;
+    try {
+      const row = line - 1;
+      const lineStart =
+        row === 0 ? 0 : text.split("\n", row).join("\n").length + 1;
+      const c = tree.walk();
+      for (;;) {
+        const inside = c.startPosition.row <= row && c.endPosition.row >= row;
+        if (
+          inside &&
+          identTypes.has(c.nodeType) &&
+          c.startPosition.row === row &&
+          c.nodeText === name
+        )
+          return c.startIndex - lineStart;
+        if (inside && c.gotoFirstChild()) continue;
+        while (!c.gotoNextSibling()) if (!c.gotoParent()) return undefined;
+      }
+    } finally {
+      tree.delete();
+    }
   }
 
   private push<T>(m: Map<string, T[]>, key: string, v: T) {

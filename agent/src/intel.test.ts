@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { NewEvent } from "./api.js";
-import { CodeIntel, localIndex, maxLocations, noIndex } from "./intel.js";
+import {
+  CodeIntel,
+  localIndex,
+  maxLocations,
+  noIndex,
+  symbolColumn,
+} from "./intel.js";
 import { LspServer } from "./lsp.js";
 import { SyntaxIndex } from "./syntax.js";
 import { headFiles } from "./tools.js";
@@ -179,5 +185,56 @@ describe("engine choice", () => {
     await expect(
       intel.answer("callers", { path: "a.go", line: 3, symbol: "Charge" }),
     ).rejects.toThrow("Charge is not on a.go:3");
+  });
+
+  it("falls back to syntax when a ready server finds nothing or is slow, and rests a slow server", async () => {
+    const dir = checkout(goFiles);
+    const intel = new CodeIntel(headFiles(dir), emit, 30000, 200);
+    intel.useIndex(SyntaxIndex.build(dir, ["gen/**"]).then(localIndex));
+    let calls = 0;
+    let answer: () => Promise<unknown> = async () => [];
+    const server = {
+      ready: true,
+      dead: false,
+      name: "gopls",
+      query: () => {
+        calls++;
+        return answer();
+      },
+    } as unknown as LspServer;
+    intel.servers.set("go", server);
+    const p = { path: "ledger/ledger.go", line: 5, symbol: "Post" };
+    let out = (await intel.answer("callers", p)).split("\n");
+    expect(out.slice(0, 2)).toEqual([
+      "engine: syntax",
+      "gopls found no location",
+    ]);
+    answer = () => new Promise(() => undefined);
+    out = (await intel.answer("callers", p)).split("\n");
+    expect(out[1]).toBe("gopls failed: gopls did not answer in 0.2 s");
+    const started = Date.now();
+    out = (await intel.answer("callers", p)).split("\n");
+    expect(Date.now() - started).toBeLessThan(150);
+    expect(out[0]).toBe("engine: syntax");
+    expect(calls).toBe(2);
+  });
+});
+
+describe("symbol column", () => {
+  it("skips a name in a string or a comment", () => {
+    expect(symbolColumn('log("Post") // Post', "Post")?.column).toBe(5);
+    expect(
+      symbolColumn('log("Post"); l.Post(1) // Post', "l.Post")?.column,
+    ).toBe(15);
+  });
+
+  it("takes the identifier from the syntax tree", async () => {
+    const dir = checkout({
+      "a.ts": 'const s = "Post é"; post(Post); // Post\nfunction Post() {}\n',
+    });
+    const idx = await SyntaxIndex.build(dir);
+    expect(await idx.column("a.ts", 1, "Post")).toBe(25);
+    expect(await idx.column("a.ts", 2, "Post")).toBe(9);
+    expect(await idx.column("a.ts", 1, "Charge")).toBeUndefined();
   });
 });

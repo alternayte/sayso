@@ -6,7 +6,7 @@ stages:
       args:
         command: sleep 40
   - tools:
-    - name: references
+    - name: definition
       args:
         path: src/app.ts
         line: 1

@@ -13,16 +13,18 @@ import {
   stackOf,
 } from "./lsp.js";
 import {
-  type Family,
+  dedupe,
   familyOf,
+  type IndexTool,
   langOf,
   type Loc,
   type SyntaxIndex,
+  type SyntaxQuery,
+  syntaxQueries,
 } from "./syntax.js";
 import type { HeadFiles } from "./validate.js";
 
-export type IntelTool =
-  "definition" | "references" | "callers" | "implementations";
+export type IntelTool = IndexTool;
 
 export const intelTools: IntelTool[] = [
   "definition",
@@ -33,36 +35,54 @@ export const intelTools: IntelTool[] = [
 
 /** Index is the query side of the syntax index. */
 export interface Index {
-  query(
-    tool: IntelTool | "enclosing",
-    args: [string, Family] | [string, number],
-  ): Promise<unknown>;
+  query(method: SyntaxQuery, args: unknown[]): Promise<unknown>;
 }
 
 /** maxLocations caps the locations of one answer. */
 export const maxLocations = 100;
 
-/** indexWait is how long a tool call waits for the syntax index. */
+/** indexWait is how long a tool call waits for the syntax index to build. */
 export const indexWait = 30000;
 
-export const noIndex = "index not available; use grep";
+/** queryWait is how long one query of a built index may take. */
+export const queryWait = 10000;
 
-const queries = new Set(["enclosing", ...intelTools]);
+/** serverWait is how long one tool call may wait for a ready server. */
+export const serverWait = 5000;
+
+/** serverRest is how long a server that did not answer in time is skipped. */
+export const serverRest = 60000;
+
+export const noIndex = "index not available; use grep";
 
 /** localIndex answers from an index in this thread. */
 export function localIndex(idx: SyntaxIndex): Index {
   return {
-    async query(tool, args) {
-      const fn = idx[tool] as (...a: unknown[]) => unknown;
+    async query(method, args) {
+      const fn = idx[method] as (...a: unknown[]) => unknown;
       return fn.apply(idx, args);
     },
   };
 }
 
+/** within rejects when p does not settle in ms. */
+function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`${what} did not answer in ${ms / 1000} s`)),
+        ms,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 /**
  * startIndex builds the syntax index of dir in a worker thread and
  * reports the build as an env event. The promise rejects when the build
- * fails.
+ * fails. A worker that stops later fails each query.
  */
 export function startIndex(
   dir: string,
@@ -78,6 +98,8 @@ export function startIndex(
     { resolve: (v: unknown) => void; reject: (e: Error) => void }
   >();
   let next = 0;
+  let gone: string | undefined;
+  let stopping = false;
   const event = (status: "ok" | "failed", detail: string, ms: number) =>
     emit({
       type: "env",
@@ -88,14 +110,24 @@ export function startIndex(
       payload: { step: "index", status, detail },
     });
   const ready = new Promise<Index>((resolve, reject) => {
+    let built = false;
     const fail = (why: string, ms = 0) => {
-      event("failed", `the syntax index failed: ${why}`, ms);
+      if (gone) return;
+      gone = why;
+      if (!stopping)
+        event(
+          "failed",
+          built
+            ? `the syntax index stopped: ${why}`
+            : `the syntax index failed: ${why}`,
+          ms,
+        );
+      for (const p of pending.values()) p.reject(new Error(why));
+      pending.clear();
       reject(new Error(why));
     };
-    worker.on("error", (e) => {
-      fail(e.message);
-      for (const p of pending.values()) p.reject(e);
-    });
+    worker.on("error", (e) => fail(e.message));
+    worker.on("exit", (code) => fail(`the worker exited with code ${code}`));
     worker.on(
       "message",
       (m: {
@@ -107,16 +139,21 @@ export function startIndex(
         ms?: number;
       }) => {
         if (m.type === "ready") {
+          built = true;
           event("ok", `${m.files} files`, m.ms ?? 0);
           resolve({
-            query(tool, args) {
-              if (!queries.has(tool))
-                return Promise.reject(new Error(`unknown query ${tool}`));
+            query(method, args) {
+              if (gone) return Promise.reject(new Error(gone));
+              if (!(syntaxQueries as readonly string[]).includes(method))
+                return Promise.reject(new Error(`unknown query ${method}`));
               const id = next++;
-              return new Promise((res, rej) => {
+              const answer = new Promise((res, rej) => {
                 pending.set(id, { resolve: res, reject: rej });
-                worker.postMessage({ id, method: tool, args });
+                worker.postMessage({ id, method, args });
               });
+              return within(answer, queryWait, "the syntax index").finally(() =>
+                pending.delete(id),
+              );
             },
           });
         } else if (m.type === "failed") fail(m.error ?? "unknown", m.ms);
@@ -130,10 +167,20 @@ export function startIndex(
     );
   });
   ready.catch(() => undefined);
-  return { ready, stop: () => void worker.terminate() };
+  return {
+    ready,
+    stop: () => {
+      stopping = true;
+      void worker.terminate();
+    },
+  };
 }
 
-/** symbolColumn finds the 0-based column of the last name of symbol on a line. */
+/**
+ * symbolColumn finds the 0-based column of the last name of symbol on a
+ * line, outside strings and comments when it can. The runtime uses it when
+ * the syntax index cannot answer.
+ */
 export function symbolColumn(
   text: string,
   symbol: string,
@@ -142,9 +189,35 @@ export function symbolColumn(
   if (!name) return undefined;
   const re = new RegExp(
     `(?<![\\w$])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`,
+    "g",
   );
-  const m = re.exec(text);
-  return m ? { name, column: m.index } : undefined;
+  // code marks the characters outside strings and comments.
+  const code: boolean[] = [];
+  let quote: string | undefined;
+  let comment = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (comment) code.push(false);
+    else if (quote) {
+      code.push(false);
+      if (ch === "\\") {
+        code.push(false);
+        i++;
+      } else if (ch === quote) quote = undefined;
+    } else if (ch === "/" && (text[i + 1] === "/" || text[i + 1] === "*")) {
+      comment = true;
+      code.push(false);
+    } else if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+      code.push(false);
+    } else code.push(true);
+  }
+  let first: number | undefined;
+  for (const m of text.matchAll(re)) {
+    first ??= m.index;
+    if (code[m.index]) return { name, column: m.index };
+  }
+  return first === undefined ? undefined : { name, column: first };
 }
 
 /**
@@ -158,11 +231,14 @@ export class CodeIntel {
   /** built is the index once it is ready; answers of a server use it without a wait. */
   private built?: Index;
   private stopIndex?: () => void;
+  /** resting maps a server that did not answer in time to the end of its rest. */
+  private resting = new Map<Stack, number>();
 
   constructor(
     private head: HeadFiles,
     private emit: (e: NewEvent) => void,
     private wait = indexWait,
+    private answerWait = serverWait,
   ) {}
 
   /** useIndex sets the syntax index. */
@@ -180,7 +256,7 @@ export class CodeIntel {
     for (const stack of detectStacks(root)) {
       const s = new LspServer(
         stack,
-        serverDef(stack, env),
+        serverDef(stack, env, root),
         root,
         ignore,
         this.emit,
@@ -197,19 +273,19 @@ export class CodeIntel {
 
   private async syntax(): Promise<Index | undefined> {
     if (!this.index) return undefined;
-    let timer: NodeJS.Timeout | undefined;
     try {
-      return await Promise.race([
-        this.index,
-        new Promise<undefined>((r) => {
-          timer = setTimeout(() => r(undefined), this.wait);
-        }),
-      ]);
+      return await within(this.index, this.wait, "the syntax index");
     } catch {
       return undefined;
-    } finally {
-      clearTimeout(timer);
     }
+  }
+
+  /** server returns the ready server of a stack that is not resting. */
+  private server(stack: Stack): LspServer | undefined {
+    const s = this.servers.get(stack);
+    if (!s?.ready || s.dead) return undefined;
+    if ((this.resting.get(stack) ?? 0) > Date.now()) return undefined;
+    return s;
   }
 
   /** answer runs one tool call and returns its text; it throws on bad input. */
@@ -235,56 +311,92 @@ export class CodeIntel {
       throw new Error(
         `${p.symbol} is not on ${path}:${p.line}; give the name as it is on that line`,
       );
-    const server = this.servers.get(stackOf(lang));
-    if (server?.ready && !server.dead) {
+    const stack = stackOf(lang);
+    const server = this.server(stack);
+    let note: string | undefined;
+    if (server) {
+      // The syntax tree gives the column of the identifier; the text
+      // search is the fallback.
+      const column =
+        ((await this.built
+          ?.query("column", [path, p.line, at.name])
+          .catch(() => undefined)) as number | undefined) ?? at.column;
       try {
-        const locs = await server.query(tool, path, p.line, at.column);
-        return this.format(tool, at.name, `lsp (${server.name})`, locs);
-      } catch {
-        // A failed request answers from the syntax index.
+        const locs = await within(
+          server.query(tool, path, p.line, column),
+          this.answerWait,
+          server.name,
+        );
+        if (locs.length)
+          return this.formatServer(tool, at.name, server.name, locs);
+        note = `${server.name} found no location`;
+      } catch (e) {
+        // A server that did not answer in time rests, so the next calls
+        // do not wait for it again.
+        this.resting.set(stack, Date.now() + serverRest);
+        note = `${server.name} failed: ${e instanceof Error ? e.message : String(e)}`;
       }
     }
     const idx = await this.syntax();
     if (!idx) throw new Error(noIndex);
-    const locs = (await idx.query(tool, [at.name, familyOf(lang)])) as Loc[];
-    return this.format(tool, at.name, "syntax", locs, idx);
+    let found: { total: number; locs: Loc[] };
+    try {
+      found = (await idx.query("lookup", [
+        tool,
+        at.name,
+        familyOf(lang),
+        maxLocations,
+      ])) as { total: number; locs: Loc[] };
+    } catch (e) {
+      throw new Error(
+        `${noIndex} (${e instanceof Error ? e.message : String(e)})`,
+      );
+    }
+    return this.format(tool, at.name, "syntax", found.total, found.locs, note);
   }
 
-  private async format(
+  private async formatServer(
+    tool: IntelTool,
+    name: string,
+    server: string,
+    all: Loc[],
+  ): Promise<string> {
+    const locs = dedupe(all);
+    const shown = locs.slice(0, maxLocations);
+    const missing = shown.filter((l) => !l.fn);
+    if (missing.length && this.built) {
+      const fns = (await this.built
+        .query("enclose", [missing])
+        .catch(() => [])) as (string | undefined)[];
+      missing.forEach((l, i) => (l.fn = fns[i]));
+    }
+    return this.format(tool, name, `lsp (${server})`, locs.length, shown);
+  }
+
+  private format(
     tool: IntelTool,
     name: string,
     engine: string,
-    all: Loc[],
-    idx?: Index,
-  ): Promise<string> {
-    const seen = new Set<string>();
-    const locs = all.filter((l) => {
-      const k = `${l.path}:${l.line}`;
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
-    const index = idx ?? this.built;
-    const shown = locs.slice(0, maxLocations);
+    total: number,
+    shown: Loc[],
+    note?: string,
+  ): string {
     const out = [`engine: ${engine}`];
-    if (engine === "syntax")
+    if (engine === "syntax") {
+      if (note) out.push(note);
       out.push("name match: read each location before you cite it");
+    }
     out.push(
-      `${tool} of ${name}: ${locs.length} location${locs.length === 1 ? "" : "s"}${
-        locs.length > shown.length ? `, the first ${shown.length} shown` : ""
+      `${tool} of ${name}: ${total} location${total === 1 ? "" : "s"}${
+        total > shown.length ? `, the first ${shown.length} shown` : ""
       }`,
     );
+    const files = new Map<string, string[] | undefined>();
     for (const l of shown) {
-      const fn =
-        l.fn ??
-        (index
-          ? ((await index
-              .query("enclosing", [l.path, l.line])
-              .catch(() => undefined)) as string | undefined)
-          : undefined);
-      const line = this.head.lines(l.path)?.[l.line - 1]?.trim() ?? "";
+      if (!files.has(l.path)) files.set(l.path, this.head.lines(l.path));
+      const line = files.get(l.path)?.[l.line - 1]?.trim() ?? "";
       out.push(
-        `${l.path}:${l.line}${fn ? ` in ${fn}` : ""}: ${line.slice(0, 200)}`,
+        `${l.path}:${l.line}${l.fn ? ` in ${l.fn}` : ""}: ${line.slice(0, 200)}`,
       );
     }
     return out.join("\n");

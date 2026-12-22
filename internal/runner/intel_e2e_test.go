@@ -197,7 +197,7 @@ module.exports = () => ({ create: (info) => info.languageService });
 			t.Fatalf("%s: %s", bad, check.Preview)
 		}
 	}
-	if c := toolCall(t, evs, "sweep", "references"); !strings.Contains(c.Preview, "engine: lsp") {
-		t.Fatalf("references answer: %+v", c)
+	if c := toolCall(t, evs, "sweep", "definition"); !strings.Contains(c.Preview, "engine: lsp") || !strings.Contains(c.Preview, "src/app.ts:1") {
+		t.Fatalf("definition answer: %+v", c)
 	}
 }
