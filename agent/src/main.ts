@@ -214,7 +214,7 @@ async function resolveSkill(
         loaded: pulled.manifest.skills.map((s) => ({
           name: s.name,
           version: s.version,
-          stage: "review",
+          stage: "sweep",
         })),
         pulled,
       };

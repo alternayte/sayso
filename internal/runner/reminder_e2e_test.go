@@ -81,7 +81,7 @@ func TestSCN_RUN_024_ModelErrorIsTheCause(t *testing.T) {
 	h := newHarness(t)
 	o := h.start(t, runOpts{script: "[script:review-model-400]"})
 	mustStatus(t, o, "failed")
-	if !strings.HasPrefix(o.run.ExitReason, "failed: review: ") || strings.Contains(o.run.ExitReason, "set_assessment") {
+	if !strings.HasPrefix(o.run.ExitReason, "failed: sweep: ") || strings.Contains(o.run.ExitReason, "set_assessment") {
 		t.Fatalf("exit reason %q", o.run.ExitReason)
 	}
 	if r := reminders(h.events(t, o.run.ID)); len(r) != 0 {
@@ -93,7 +93,7 @@ func TestSCN_RUN_025_ToolLimitWithoutOutput(t *testing.T) {
 	h := newHarness(t)
 	o := h.start(t, runOpts{script: "[script:review-tool-limit-silent]", maxCalls: 2})
 	mustStatus(t, o, "failed")
-	want := "limit_reached: review: set_assessment was not called after a reminder (the stage reached the limit of 2 tool calls)"
+	want := "limit_reached: sweep: set_assessment was not called after a reminder (the stage reached the limit of 2 tool calls)"
 	if o.run.ExitReason != want {
 		t.Fatalf("exit reason %q, want %q", o.run.ExitReason, want)
 	}
