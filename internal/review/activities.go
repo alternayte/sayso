@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -869,6 +870,36 @@ func (a *Activities) ThreadState(ctx context.Context, reviewID uuid.UUID, thread
 func (a *Activities) SetCancelReason(ctx context.Context, roundID uuid.UUID, reason string) error {
 	_, err := a.Pool.Exec(ctx, `UPDATE rounds SET cancelled_by = $2 WHERE id = $1`, roundID, reason)
 	return err
+}
+
+// HasFactoreeRun reports whether the head commit of the pull request has a
+// Factoree-Run trailer: a coding agent pushed one finished commit, so no
+// series of pushes follows (issue #39). The trailer changes the wait only.
+// A failed read gives false, so the round keeps the normal debounce.
+func (a *Activities) HasFactoreeRun(ctx context.Context, reviewID uuid.UUID) (bool, error) {
+	var full string
+	var inst int64
+	var number int
+	if err := a.Pool.QueryRow(ctx, `SELECT rp.full_name, rp.installation_id, rv.pr_number FROM reviews rv JOIN repositories rp ON rp.id = rv.repository_id
+		WHERE rv.id = $1`, reviewID).Scan(&full, &inst, &number); err != nil {
+		return false, err
+	}
+	gh, err := a.GitHub(ctx, inst, full)
+	if err != nil {
+		slog.WarnContext(ctx, "read head commit", "error", err)
+		return false, nil
+	}
+	pr, err := gh.Client.GetPull(ctx, gh.Token, gh.Inst, full, number)
+	if err != nil {
+		slog.WarnContext(ctx, "read head commit", "error", err)
+		return false, nil
+	}
+	c, err := gh.Client.GetCommit(ctx, gh.Token, gh.Inst, full, pr.Head.SHA)
+	if err != nil {
+		slog.WarnContext(ctx, "read head commit", "error", err)
+		return false, nil
+	}
+	return len(publish.Trailers(c.Message)["factoree-run"]) > 0, nil
 }
 
 // Debounce reads the debounce setting in seconds (§7.1, default 90).

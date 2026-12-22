@@ -117,3 +117,33 @@ func TestLiveStateDraftDuringDebounceSkips(t *testing.T) {
 		t.Fatalf("agent runs: %d", n)
 	}
 }
+
+// Issue #39: a head commit with a Factoree-Run trailer starts its round
+// with no debounce. A push without it, or with the key outside the last
+// paragraph, waits for the debounce.
+func TestFactoreeRunSkipsDebounce(t *testing.T) {
+	s := &scripted{}
+	e := start(t, s.script, map[string]any{"debounce_seconds": 90})
+	trailer := "Split keeps the remainder\n\nFactoree-Cause: sayso S-2\nFactoree-Run: https://factoree.example.test/runs/1\n"
+	pr := e.GitHub.OpenPull("acme/payments", fakegh.PullOptions{Author: "dev-alice", Message: trailer, Files: splitFile("func Split() {}", "// a")})
+	if _, code := e.GitHub.PullEvent("acme/payments", pr.Number, "opened", nil); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	waitFor(t, 30*time.Second, "round 1 with no debounce", func() bool { return e.rounds(t, "acme/payments", pr.Number, "done") == 1 })
+
+	if _, code := e.GitHub.PushMessage("acme/payments", pr.Number, false, trailer, splitFile("func Split() {}", "// b")); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	waitFor(t, 30*time.Second, "round 2 with no debounce", func() bool { return e.rounds(t, "acme/payments", pr.Number, "done") == 2 })
+
+	for _, msg := range []string{"Update", "Split\n\nFactoree-Run: https://factoree.example.test/runs/1\n\nMore text.\n"} {
+		if _, code := e.GitHub.PushMessage("acme/payments", pr.Number, false, msg, splitFile("func Split() {}", "// "+strconv.Itoa(len(msg)))); code != http.StatusOK {
+			t.Fatal(code)
+		}
+		head := e.head(pr.Number)
+		waitFor(t, 30*time.Second, "the debounce of "+head[:7], func() bool {
+			c := e.check(head)
+			return c.Status == "queued" && strings.HasSuffix(c.Title, "after the 90 s debounce")
+		})
+	}
+}

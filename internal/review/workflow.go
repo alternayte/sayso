@@ -31,6 +31,10 @@ const failedCommandsVersion = "failed-commands"
 // head update arrives and shows its wait on GitHub (issue #33).
 const liveStateVersion = "live-state"
 
+// factoreeRunVersion marks the PRReview code that starts a round with no
+// debounce when the head commit has a Factoree-Run trailer (issue #39).
+const factoreeRunVersion = "factoree-run"
+
 // MaxSignals is the signal count after which PRReview continues as new (§7.1).
 const MaxSignals = 200
 
@@ -236,7 +240,20 @@ func PRReview(ctx workflow.Context, st State) error {
 	}
 	commands := workflow.GetVersion(ctx, commandsVersion, workflow.DefaultVersion, 1) >= 1
 	live := workflow.GetVersion(ctx, liveStateVersion, workflow.DefaultVersion, 1) >= 1
+	factoreeRun := workflow.GetVersion(ctx, factoreeRunVersion, workflow.DefaultVersion, 1) >= 1
 	wait := time.Duration(debounce) * time.Second
+	// debounceOf is the wait of a head update: none when its head commit
+	// has a Factoree-Run trailer.
+	debounceOf := func() time.Duration {
+		if !factoreeRun || wait == 0 {
+			return wait
+		}
+		var skip bool
+		if err := workflow.ExecuteActivity(sctx, act.HasFactoreeRun, st.ReviewID).Get(sctx, &skip); err != nil || !skip {
+			return wait
+		}
+		return 0
+	}
 	var current *running
 	var currentWork *running
 	var timer workflow.Future
@@ -445,7 +462,7 @@ func PRReview(ctx workflow.Context, st State) error {
 			case live && explicit:
 				waitRound(s, 0)
 			case live:
-				waitRound(s, wait)
+				waitRound(s, debounceOf())
 			case explicit:
 				startRound(s)
 			default:
