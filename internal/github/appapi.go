@@ -306,6 +306,12 @@ type Commit struct {
 	} `json:"commit"`
 }
 
+// FromFork reports whether the head of the pull request is in another
+// repository than repoID, or in a deleted one.
+func (p PullRequest) FromFork(repoID int64) bool {
+	return p.Head.Repo == nil || p.Head.Repo.ID != repoID
+}
+
 // GitCommit is a commit as the Git Data API returns it.
 type GitCommit struct {
 	SHA     string `json:"sha"`

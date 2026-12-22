@@ -259,21 +259,33 @@ func Reconcile(ctx context.Context, tx pgx.Tx, in Input) (Outcome, error) {
 		switch target.Status {
 		case StatusOpen:
 			// A repeat of an open finding updates it; no new comment. A
-			// repeat with no challenge of its own moves the location only:
-			// it keeps the severity, evidence and blocking mark of the
-			// stored finding, so an unchallenged claim neither clears nor
-			// raises the mark. The overlay can still turn blocking off.
+			// repeat with its own challenge sets the marks from it. A repeat
+			// with no challenge cannot clear or raise the blocking mark: a
+			// challenged finding keeps its severity and evidence, and the
+			// mark comes from the stored challenge, so an overlay that turns
+			// blocking off and on again restores it (issue #41).
 			checked[target.ID] = true
 			target.Path, target.StartLine, target.EndLine = NormalizePath(c.Path), c.StartLine, c.EndLine
-			if c.Challenge != nil {
-				target.Severity, target.Evidence, target.Blocking, target.PreExisting = c.Severity, c.Evidence, blocking, c.PreExisting
-			} else {
-				target.Blocking = target.Blocking && in.Block && !target.PreExisting
+			switch {
+			case c.Challenge != nil:
+				target.Severity, target.Evidence, target.Challenge, target.Blocking, target.PreExisting = c.Severity, c.Evidence, c.Challenge, blocking, c.PreExisting
+			case target.Challenge != nil:
+				// The challenged severity and evidence stay; the mark follows
+				// them and the overlay.
+				target.Blocking = Blocking(target.Severity, target.Evidence.Kind, target.Challenge, in.Block) && !target.PreExisting
+			default:
+				// Never challenged: the repeat updates severity and evidence,
+				// and nothing blocks without a challenge.
+				target.Severity, target.Evidence, target.Blocking = c.Severity, c.Evidence, false
 			}
 			ev, _ := json.Marshal(target.Evidence)
+			var ch []byte
+			if target.Challenge != nil {
+				ch, _ = json.Marshal(target.Challenge)
+			}
 			if _, err := tx.Exec(ctx, `UPDATE findings SET path = $2, start_line = $3, end_line = $4, last_round_id = $5, commit_sha = $6,
-				severity = $7, blocking = $8, evidence = $9, pre_existing = $10, updated_at = now() WHERE id = $1`,
-				target.ID, target.Path, target.StartLine, target.EndLine, in.RoundID, in.HeadSHA, target.Severity, target.Blocking, ev, target.PreExisting); err != nil {
+				severity = $7, blocking = $8, evidence = $9, pre_existing = $10, challenge = $11, updated_at = now() WHERE id = $1`,
+				target.ID, target.Path, target.StartLine, target.EndLine, in.RoundID, in.HeadSHA, target.Severity, target.Blocking, ev, target.PreExisting, ch); err != nil {
 				return out, err
 			}
 			if err := Event(ctx, tx, target.ID, round, agent, "reraised", ""); err != nil {

@@ -260,5 +260,5 @@ func securityHeaders(next http.Handler) http.Handler {
 // runRedact hides the known secrets and the token patterns in text that a
 // proxy records for a run (SI-05).
 func runRedact(d *Deps) func(string) string {
-	return func(s string) string { return d.Redactor.Redact(runner.RedactTokens(s)) }
+	return d.Redactor.Redact
 }

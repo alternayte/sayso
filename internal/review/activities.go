@@ -872,17 +872,28 @@ func (a *Activities) SetCancelReason(ctx context.Context, roundID uuid.UUID, rea
 	return err
 }
 
-// HasFactoreeRun reports whether the head commit of the pull request has a
+// HeadInput names a head commit of a review.
+type HeadInput struct {
+	ReviewID uuid.UUID `json:"review_id"`
+	HeadSHA  string    `json:"head_sha"`
+}
+
+// HasFactoreeRun reports whether the head commit of a head update has a
 // Factoree-Run trailer: a coding agent pushed one finished commit, so no
-// series of pushes follows (issue #39). The trailer changes the wait only.
-// A failed read gives false, so the round keeps the normal debounce.
-func (a *Activities) HasFactoreeRun(ctx context.Context, reviewID uuid.UUID) (bool, error) {
-	var full string
-	var inst int64
+// series of pushes follows (issue #39). The trailer changes the wait only,
+// and only for a pull request from the repository itself: an author of a
+// fork cannot remove the debounce. A failed read gives false, so the round
+// keeps the normal debounce.
+func (a *Activities) HasFactoreeRun(ctx context.Context, in HeadInput) (bool, error) {
+	var full, mode string
+	var inst, repoGitHubID int64
 	var number int
-	if err := a.Pool.QueryRow(ctx, `SELECT rp.full_name, rp.installation_id, rv.pr_number FROM reviews rv JOIN repositories rp ON rp.id = rv.repository_id
-		WHERE rv.id = $1`, reviewID).Scan(&full, &inst, &number); err != nil {
+	if err := a.Pool.QueryRow(ctx, `SELECT rp.full_name, rp.mode, rp.installation_id, rp.github_id, rv.pr_number FROM reviews rv JOIN repositories rp ON rp.id = rv.repository_id
+		WHERE rv.id = $1`, in.ReviewID).Scan(&full, &mode, &inst, &repoGitHubID, &number); err != nil {
 		return false, err
+	}
+	if mode == "off" {
+		return false, nil
 	}
 	gh, err := a.GitHub(ctx, inst, full)
 	if err != nil {
@@ -894,7 +905,14 @@ func (a *Activities) HasFactoreeRun(ctx context.Context, reviewID uuid.UUID) (bo
 		slog.WarnContext(ctx, "read head commit", "error", err)
 		return false, nil
 	}
-	c, err := gh.Client.GetCommit(ctx, gh.Token, gh.Inst, full, pr.Head.SHA)
+	if pr.FromFork(repoGitHubID) {
+		return false, nil
+	}
+	head := in.HeadSHA
+	if head == "" {
+		head = pr.Head.SHA
+	}
+	c, err := gh.Client.GetCommit(ctx, gh.Token, gh.Inst, full, head)
 	if err != nil {
 		slog.WarnContext(ctx, "read head commit", "error", err)
 		return false, nil

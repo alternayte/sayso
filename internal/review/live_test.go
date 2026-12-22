@@ -147,3 +147,20 @@ func TestFactoreeRunSkipsDebounce(t *testing.T) {
 		})
 	}
 }
+
+// Issue #39: the trailer on a pull request from a fork does not remove the
+// debounce: an outside author cannot start rounds at will.
+func TestFactoreeRunFromForkKeepsDebounce(t *testing.T) {
+	e := start(t, nil, map[string]any{"debounce_seconds": 90})
+	pr := e.GitHub.OpenPull("acme/payments", fakegh.PullOptions{Author: "dev-alice", Message: "Change\n\nFactoree-Run: https://factoree.example.test/runs/1\n",
+		Files: splitFile("func Split() {}", "// fork")})
+	e.GitHub.SetFork("acme/payments", pr.Number)
+	if _, code := e.GitHub.PullEvent("acme/payments", pr.Number, "opened", nil); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	head := e.head(pr.Number)
+	waitFor(t, 30*time.Second, "the debounce", func() bool {
+		c := e.check(head)
+		return c.Status == "queued" && strings.HasSuffix(c.Title, "after the 90 s debounce")
+	})
+}

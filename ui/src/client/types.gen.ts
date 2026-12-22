@@ -947,19 +947,13 @@ export type ServiceChallenge = {
     reason?: string;
 };
 
-export type ServiceEvidence = {
-    detail: string;
-    kind: 'test' | 'trace' | 'call_path' | 'reasoning';
-    test_path?: string;
-};
-
 export type ServiceFinding = {
     blocking: boolean;
     body: string;
     category: string;
     challenge: ServiceChallenge;
     end_line: number;
-    evidence: ServiceEvidence;
+    evidence: Evidence;
     /**
      * The ledger ID, S-<n>
      */

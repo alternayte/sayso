@@ -244,12 +244,12 @@ func PRReview(ctx workflow.Context, st State) error {
 	wait := time.Duration(debounce) * time.Second
 	// debounceOf is the wait of a head update: none when its head commit
 	// has a Factoree-Run trailer.
-	debounceOf := func() time.Duration {
+	debounceOf := func(s signals.Signal) time.Duration {
 		if !factoreeRun || wait == 0 {
 			return wait
 		}
 		var skip bool
-		if err := workflow.ExecuteActivity(sctx, act.HasFactoreeRun, st.ReviewID).Get(sctx, &skip); err != nil || !skip {
+		if err := workflow.ExecuteActivity(sctx, act.HasFactoreeRun, HeadInput{ReviewID: st.ReviewID, HeadSHA: s.HeadSHA}).Get(sctx, &skip); err != nil || !skip {
 			return wait
 		}
 		return 0
@@ -462,7 +462,7 @@ func PRReview(ctx workflow.Context, st State) error {
 			case live && explicit:
 				waitRound(s, 0)
 			case live:
-				waitRound(s, debounceOf())
+				waitRound(s, debounceOf(s))
 			case explicit:
 				startRound(s)
 			default:

@@ -141,12 +141,8 @@ func (c *Client) CommitFiles(ctx context.Context, token string, inst int64, full
 	if err := do(http.MethodGet, "ref/heads/"+branch, nil, &ref); err != nil {
 		return "", err
 	}
-	var parent struct {
-		Tree struct {
-			SHA string `json:"sha"`
-		} `json:"tree"`
-	}
-	if err := do(http.MethodGet, "commits/"+ref.Object.SHA, nil, &parent); err != nil {
+	parent, err := c.GetCommit(ctx, token, inst, fullName, ref.Object.SHA)
+	if err != nil {
 		return "", err
 	}
 	type entry struct {

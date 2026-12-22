@@ -138,7 +138,10 @@ func TestSCN_FND_004_005_RepeatMovesAndFixResolves(t *testing.T) {
 		t.Fatal("the location did not move")
 	}
 	var verdict string
-	_ = e.Deps.Pool.QueryRow(context.Background(), `SELECT verdict FROM rounds WHERE head_sha = $1`, e.head(pr.Number)).Scan(&verdict)
+	if err := e.Deps.Pool.QueryRow(context.Background(), `SELECT ro.verdict FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id WHERE rv.pr_number = $1 AND ro.head_sha = $2`,
+		pr.Number, e.head(pr.Number)).Scan(&verdict); err != nil {
+		t.Fatal(err)
+	}
 	if n := e.Count(t, `SELECT count(*) FROM findings WHERE seq = 1 AND blocking AND severity = 'blocker'`); n != 1 || verdict != "blocking" {
 		t.Fatalf("the repeat cleared the blocker: blocking rows %d, verdict %q", n, verdict)
 	}

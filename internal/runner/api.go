@@ -51,10 +51,12 @@ var tokenPatterns = []struct {
 	re   *regexp.Regexp
 	name string
 }{
+	// A service key first: its random body can hold the text of another
+	// pattern, which would split it.
+	{regexp.MustCompile(`sayso_sk_[A-Za-z0-9_-]{20,}`), "service_key"},
 	{regexp.MustCompile(`srt_[A-Za-z0-9_-]{20,}`), "run_token"},
 	{regexp.MustCompile(`gh[suop]_[A-Za-z0-9]{20,}`), "github_token"},
 	{regexp.MustCompile(`github_pat_[A-Za-z0-9_]{20,}`), "github_token"},
-	{regexp.MustCompile(`sayso_sk_[A-Za-z0-9_-]{20,}`), "service_key"},
 }
 
 // RedactTokens replaces run tokens, GitHub tokens and service keys by their
