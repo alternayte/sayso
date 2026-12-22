@@ -635,7 +635,7 @@
   "annotation.warning": "Warning",
   "annotation.notice": "Notice",
   "servicekeys.title": "Service keys",
-  "servicekeys.hint": "A program uses a service key to read Sayso results. A key can test the connection, read the mode of a repository and read the result of a head. It cannot change a setting, a mode, a finding or a round.",
+  "servicekeys.hint": "A program uses a service key to read Sayso results and to ask for early reviews. A key cannot change a setting, a mode, a finding or a round.",
   "servicekeys.create": "Create key",
   "servicekeys.name": "Name",
   "servicekeys.name.placeholder": "The program that uses the key",

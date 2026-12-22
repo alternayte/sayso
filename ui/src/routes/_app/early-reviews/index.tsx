@@ -90,9 +90,9 @@ function EarlyRow({ e, me }: { e: EarlyItem; me: Me }) {
         </span>
       </TableCell>
       <TableCell>
-        <span className="grid gap-0.5">
+        <span className="grid max-w-[32rem] justify-items-start gap-0.5">
           <RoundStatus status={e.status} />
-          {e.reason ? <span className="t-hint">{e.reason}</span> : null}
+          {e.reason ? <span className="t-hint break-all">{e.reason}</span> : null}
         </span>
       </TableCell>
       <TableCell>
