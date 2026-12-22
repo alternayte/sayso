@@ -13,7 +13,7 @@ import (
 // Actor is who did an action.
 type Actor struct {
 	UserID *uuid.UUID
-	Kind   string // user, system or github
+	Kind   string // user, system, github or service_key
 	Login  string
 }
 

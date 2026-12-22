@@ -54,9 +54,11 @@ var tokenPatterns = []struct {
 	{regexp.MustCompile(`srt_[A-Za-z0-9_-]{20,}`), "run_token"},
 	{regexp.MustCompile(`gh[suop]_[A-Za-z0-9]{20,}`), "github_token"},
 	{regexp.MustCompile(`github_pat_[A-Za-z0-9_]{20,}`), "github_token"},
+	{regexp.MustCompile(`sayso_sk_[A-Za-z0-9_-]{20,}`), "service_key"},
 }
 
-// RedactTokens replaces run tokens and GitHub tokens by their pattern.
+// RedactTokens replaces run tokens, GitHub tokens and service keys by their
+// pattern.
 func RedactTokens(s string) string {
 	for _, p := range tokenPatterns {
 		s = p.re.ReplaceAllString(s, "[redacted:"+p.name+"]")

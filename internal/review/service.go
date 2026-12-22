@@ -1,0 +1,191 @@
+package review
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/alternayte/sayso/internal/findings"
+)
+
+// ServiceAPI is the API that a program reads with a service key: the
+// connection test and the result of a pull request head (issue #38).
+type ServiceAPI struct {
+	*API
+	// Version is the version of the running binary.
+	Version string
+	// BaseURL is SAYSO_BASE_URL, for the links to round pages.
+	BaseURL string
+}
+
+type ConnectionBody struct {
+	Version    string `json:"version" doc:"The version of the running Sayso binary"`
+	Repository string `json:"repository,omitempty"`
+	Mode       string `json:"mode,omitempty" enum:"off,shadow,comment,gate"`
+}
+
+type OverrideBody struct {
+	Login  string    `json:"login"`
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
+}
+
+type ServiceChallenge struct {
+	Outcome string `json:"outcome" enum:"confirmed,downgraded,refuted,duplicate,not_challenged" doc:"not_challenged when the challenge stage did not check the finding"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+type ServiceEvidence struct {
+	Kind     string `json:"kind" enum:"test,trace,call_path,reasoning"`
+	Detail   string `json:"detail"`
+	TestPath string `json:"test_path,omitempty"`
+}
+
+type ServiceFinding struct {
+	ID          string           `json:"id" doc:"The ledger ID, S-<n>"`
+	Status      string           `json:"status" enum:"open,fixed,withdrawn,dismissed,conceded,resolved_by_human"`
+	Severity    string           `json:"severity" enum:"blocker,major,minor,nit"`
+	Category    string           `json:"category"`
+	Blocking    bool             `json:"blocking"`
+	PreExisting bool             `json:"pre_existing"`
+	Evidence    ServiceEvidence  `json:"evidence"`
+	Challenge   ServiceChallenge `json:"challenge"`
+	Path        string           `json:"path"`
+	StartLine   int              `json:"start_line"`
+	EndLine     int              `json:"end_line"`
+	Title       string           `json:"title"`
+	Body        string           `json:"body"`
+}
+
+// ServiceResult is the review result of one head, or of one early review.
+type ServiceResult struct {
+	Status   string           `json:"status" enum:"none,queued,running,publishing,done,failed,cancelled,budget_exceeded,skipped" doc:"none when the head has no round yet"`
+	Reason   string           `json:"reason,omitempty" doc:"Why the round failed, was cancelled or was skipped"`
+	WaitsFor string           `json:"waits_for,omitempty" doc:"What a queued round waits for"`
+	Mode     string           `json:"mode" enum:"off,shadow,comment,gate" doc:"A blocking verdict fails the check only in gate"`
+	Verdict  string           `json:"verdict,omitempty" enum:"blocking,changes_suggested,looks_good"`
+	Risk     string           `json:"risk,omitempty" enum:"low,medium,high,critical"`
+	Override *OverrideBody    `json:"override" doc:"A maintainer used /sayso override: the check is success whatever the verdict"`
+	RoundID  string           `json:"round_id,omitempty"`
+	RoundURL string           `json:"round_url,omitempty"`
+	Findings []ServiceFinding `json:"findings" doc:"The open findings of the ledger and the findings that this round closed"`
+}
+
+func serviceFinding(f findings.Finding) ServiceFinding {
+	ch := ServiceChallenge{Outcome: "not_challenged"}
+	if f.Challenge != nil {
+		ch = ServiceChallenge{Outcome: f.Challenge.Outcome, Reason: f.Challenge.Reason}
+	}
+	return ServiceFinding{ID: f.Label(), Status: f.Status, Severity: f.Severity, Category: f.Category, Blocking: f.Blocking, PreExisting: f.PreExisting,
+		Evidence: ServiceEvidence{Kind: f.Evidence.Kind, Detail: f.Evidence.Detail, TestPath: f.Evidence.TestPath}, Challenge: ch,
+		Path: f.Path, StartLine: f.StartLine, EndLine: f.EndLine, Title: f.Title, Body: f.Body}
+}
+
+// roundResult builds the result of a round: its state, and the ledger of
+// its review as this round left it. The ledger has each open finding,
+// also one that the round did not check, and each finding that the round
+// closed.
+func (a *ServiceAPI) roundResult(ctx context.Context, roundID uuid.UUID, mode string) (ServiceResult, error) {
+	out := ServiceResult{Mode: mode, RoundID: roundID.String(), RoundURL: strings.TrimRight(a.BaseURL, "/") + "/rounds/" + roundID.String(), Findings: []ServiceFinding{}}
+	var reviewID uuid.UUID
+	var override []byte
+	if err := a.Pool.QueryRow(ctx, `SELECT review_id, status, failure_reason, waits_for, coalesce(verdict, ''), coalesce(risk, ''), override FROM rounds WHERE id = $1`, roundID).
+		Scan(&reviewID, &out.Status, &out.Reason, &out.WaitsFor, &out.Verdict, &out.Risk, &override); err != nil {
+		return out, err
+	}
+	if len(override) > 0 && string(override) != "null" {
+		out.Override = &OverrideBody{}
+		if err := json.Unmarshal(override, out.Override); err != nil {
+			return out, err
+		}
+	}
+	closed := map[uuid.UUID]bool{}
+	rows, err := a.Pool.Query(ctx, `SELECT DISTINCT f.id FROM findings f JOIN finding_events e ON e.finding_id = f.id
+		WHERE f.review_id = $1 AND e.round_id = $2 AND f.status <> 'open' AND f.first_round_id <> $2`, reviewID, roundID)
+	if err != nil {
+		return out, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return out, err
+	}
+	for _, id := range ids {
+		closed[id] = true
+	}
+	err = pgx.BeginFunc(ctx, a.Pool, func(tx pgx.Tx) error {
+		fs, err := findings.List(ctx, tx, reviewID)
+		if err != nil {
+			return err
+		}
+		for _, f := range fs {
+			if f.Status == findings.StatusOpen || closed[f.ID] {
+				out.Findings = append(out.Findings, serviceFinding(f))
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (a *ServiceAPI) repositoryMode(ctx context.Context, full string) (string, error) {
+	var mode string
+	err := a.Pool.QueryRow(ctx, `SELECT mode FROM repositories WHERE lower(full_name) = lower($1)`, full).Scan(&mode)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", huma.Error404NotFound("Sayso does not know the repository " + full + ": install the GitHub App on it")
+	}
+	return mode, err
+}
+
+// Register adds the service operations. service is the metadata that
+// allows a service key.
+func (a *ServiceAPI) Register(api huma.API, service map[string]any) {
+	tags := []string{"service"}
+	huma.Register(api, huma.Operation{OperationID: "get-service-connection", Method: http.MethodGet, Path: "/service/connection", Tags: tags, Metadata: service,
+		Summary: "Test the connection", Description: "Returns the Sayso version and, with a repository, its mode."},
+		func(ctx context.Context, in *struct {
+			Repository string `query:"repository" doc:"owner/name"`
+		}) (*struct{ Body ConnectionBody }, error) {
+			out := ConnectionBody{Version: a.Version}
+			if in.Repository != "" {
+				mode, err := a.repositoryMode(ctx, in.Repository)
+				if err != nil {
+					return nil, err
+				}
+				out.Repository, out.Mode = in.Repository, mode
+			}
+			return &struct{ Body ConnectionBody }{out}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "get-service-head-result", Method: http.MethodGet, Path: "/service/reviews/{owner}/{name}/{number}/heads/{sha}", Tags: tags, Metadata: service,
+		Summary: "Read the review result of a head", Description: "Returns the newest round of a pull request head with its verdict and findings. A head with no round has status none."},
+		func(ctx context.Context, in *struct {
+			Owner  string `path:"owner"`
+			Name   string `path:"name"`
+			Number int    `path:"number"`
+			SHA    string `path:"sha" pattern:"^[0-9a-f]{40}$"`
+		}) (*struct{ Body ServiceResult }, error) {
+			full := in.Owner + "/" + in.Name
+			mode, err := a.repositoryMode(ctx, full)
+			if err != nil {
+				return nil, err
+			}
+			var roundID uuid.UUID
+			err = a.Pool.QueryRow(ctx, `SELECT ro.id FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id JOIN repositories rp ON rp.id = rv.repository_id
+				WHERE lower(rp.full_name) = lower($1) AND rv.pr_number = $2 AND ro.head_sha = $3 ORDER BY ro.created_at DESC LIMIT 1`, full, in.Number, in.SHA).Scan(&roundID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return &struct{ Body ServiceResult }{ServiceResult{Status: "none", Reason: "this head has no round yet", Mode: mode, Findings: []ServiceFinding{}}}, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			r, err := a.roundResult(ctx, roundID, mode)
+			return &struct{ Body ServiceResult }{r}, err
+		})
+}

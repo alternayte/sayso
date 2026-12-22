@@ -59,6 +59,14 @@ func Enforce(api huma.API, appExists func(context.Context) (bool, error)) func(h
 			return
 		}
 		u := UserFrom(ctx)
+		if u == nil && ServiceKeyFrom(ctx) != nil {
+			if service, _ := hc.Operation().Metadata["service"].(bool); service {
+				next(hc)
+				return
+			}
+			_ = huma.WriteErr(api, hc, http.StatusForbidden, "a service key cannot do this")
+			return
+		}
 		if u == nil {
 			_ = huma.WriteErr(api, hc, http.StatusUnauthorized, "sign in required")
 			return
@@ -113,6 +121,7 @@ type AccessBody struct {
 // Register adds the auth operations.
 func (s *Service) Register(api huma.API) {
 	s.registerManifest(api)
+	s.registerServiceKeys(api)
 	huma.Register(api, huma.Operation{
 		OperationID: "get-me", Method: http.MethodGet, Path: "/me", Tags: []string{"auth"}, Metadata: Op(Viewer),
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body MeBody }, error) {

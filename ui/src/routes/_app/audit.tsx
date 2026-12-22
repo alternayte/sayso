@@ -72,7 +72,9 @@ function Audit() {
               rows.map((r) => (
                 <TableRow key={r.id} data-action={r.action}>
                   <TableCell className="t-hint whitespace-nowrap">{new Date(r.at).toLocaleString()}</TableCell>
-                  <TableCell className="t-value whitespace-nowrap">{r.actor_login || r.actor_kind}</TableCell>
+                  <TableCell className="t-value whitespace-nowrap">
+                    {r.actor_kind === "service_key" ? t("audit.servicekey", { name: r.actor_login }) : r.actor_login || r.actor_kind}
+                  </TableCell>
                   <TableCell className="t-value text-ink">{r.action}</TableCell>
                   <TableCell className="t-value">{r.target}</TableCell>
                 </TableRow>

@@ -157,6 +157,22 @@ export type ConfigChange = {
     section: string;
 };
 
+export type ConnectionBody = {
+    mode?: 'off' | 'shadow' | 'comment' | 'gate';
+    repository?: string;
+    /**
+     * The version of the running Sayso binary
+     */
+    version: string;
+};
+
+export type CreateServiceKeyRequest = {
+    /**
+     * Who uses the key, for example the name of the program
+     */
+    name: string;
+};
+
 export type CreateSetupSessionRequest = {
     token: string;
 };
@@ -553,6 +569,30 @@ export type MeBody = {
     role: string;
 };
 
+export type NewServiceKeyBody = {
+    created_at: string;
+    created_by: string;
+    id: string;
+    /**
+     * The key. Sayso shows it once and stores only its SHA-256.
+     */
+    key: string;
+    last_used_at: string | null;
+    name: string;
+    /**
+     * The first characters of the key, to recognise it
+     */
+    prefix: string;
+    revoked_at: string | null;
+    revoked_by: string;
+};
+
+export type OverrideBody = {
+    at: string;
+    login: string;
+    reason: string;
+};
+
 export type PlanBody = {
     changes: Array<ConfigChange>;
 };
@@ -897,6 +937,84 @@ export type ServerInput = {
      * Streamable HTTP URL
      */
     url: string;
+};
+
+export type ServiceChallenge = {
+    /**
+     * not_challenged when the challenge stage did not check the finding
+     */
+    outcome: 'confirmed' | 'downgraded' | 'refuted' | 'duplicate' | 'not_challenged';
+    reason?: string;
+};
+
+export type ServiceEvidence = {
+    detail: string;
+    kind: 'test' | 'trace' | 'call_path' | 'reasoning';
+    test_path?: string;
+};
+
+export type ServiceFinding = {
+    blocking: boolean;
+    body: string;
+    category: string;
+    challenge: ServiceChallenge;
+    end_line: number;
+    evidence: ServiceEvidence;
+    /**
+     * The ledger ID, S-<n>
+     */
+    id: string;
+    path: string;
+    pre_existing: boolean;
+    severity: 'blocker' | 'major' | 'minor' | 'nit';
+    start_line: number;
+    status: 'open' | 'fixed' | 'withdrawn' | 'dismissed' | 'conceded' | 'resolved_by_human';
+    title: string;
+};
+
+export type ServiceKeyBody = {
+    created_at: string;
+    created_by: string;
+    id: string;
+    last_used_at: string | null;
+    name: string;
+    /**
+     * The first characters of the key, to recognise it
+     */
+    prefix: string;
+    revoked_at: string | null;
+    revoked_by: string;
+};
+
+export type ServiceResult = {
+    /**
+     * The open findings of the ledger and the findings that this round closed
+     */
+    findings: Array<ServiceFinding>;
+    /**
+     * A blocking verdict fails the check only in gate
+     */
+    mode: 'off' | 'shadow' | 'comment' | 'gate';
+    /**
+     * A maintainer used /sayso override: the check is success whatever the verdict
+     */
+    override: OverrideBody;
+    /**
+     * Why the round failed, was cancelled or was skipped
+     */
+    reason?: string;
+    risk?: 'low' | 'medium' | 'high' | 'critical';
+    round_id?: string;
+    round_url?: string;
+    /**
+     * none when the head has no round yet
+     */
+    status: 'none' | 'queued' | 'running' | 'publishing' | 'done' | 'failed' | 'cancelled' | 'budget_exceeded' | 'skipped';
+    verdict?: 'blocking' | 'changes_suggested' | 'looks_good';
+    /**
+     * What a queued round waits for
+     */
+    waits_for?: string;
 };
 
 export type SetRepositoryFeedsRequest = {
@@ -2933,6 +3051,143 @@ export type GetRunEventPayloadResponses = {
      */
     200: unknown;
 };
+
+export type ListServiceKeysData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/service-keys';
+};
+
+export type ListServiceKeysErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListServiceKeysError = ListServiceKeysErrors[keyof ListServiceKeysErrors];
+
+export type ListServiceKeysResponses = {
+    /**
+     * OK
+     */
+    200: Array<ServiceKeyBody>;
+};
+
+export type ListServiceKeysResponse = ListServiceKeysResponses[keyof ListServiceKeysResponses];
+
+export type CreateServiceKeyData = {
+    body: CreateServiceKeyRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/service-keys';
+};
+
+export type CreateServiceKeyErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type CreateServiceKeyError = CreateServiceKeyErrors[keyof CreateServiceKeyErrors];
+
+export type CreateServiceKeyResponses = {
+    /**
+     * Created
+     */
+    201: NewServiceKeyBody;
+};
+
+export type CreateServiceKeyResponse = CreateServiceKeyResponses[keyof CreateServiceKeyResponses];
+
+export type RevokeServiceKeyData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/service-keys/{id}/revoke';
+};
+
+export type RevokeServiceKeyErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type RevokeServiceKeyError = RevokeServiceKeyErrors[keyof RevokeServiceKeyErrors];
+
+export type RevokeServiceKeyResponses = {
+    /**
+     * OK
+     */
+    200: ServiceKeyBody;
+};
+
+export type RevokeServiceKeyResponse = RevokeServiceKeyResponses[keyof RevokeServiceKeyResponses];
+
+export type GetServiceConnectionData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * owner/name
+         */
+        repository?: string;
+    };
+    url: '/api/v1/service/connection';
+};
+
+export type GetServiceConnectionErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type GetServiceConnectionError = GetServiceConnectionErrors[keyof GetServiceConnectionErrors];
+
+export type GetServiceConnectionResponses = {
+    /**
+     * OK
+     */
+    200: ConnectionBody;
+};
+
+export type GetServiceConnectionResponse = GetServiceConnectionResponses[keyof GetServiceConnectionResponses];
+
+export type GetServiceHeadResultData = {
+    body?: never;
+    path: {
+        owner: string;
+        name: string;
+        number: number;
+        sha: string;
+    };
+    query?: never;
+    url: '/api/v1/service/reviews/{owner}/{name}/{number}/heads/{sha}';
+};
+
+export type GetServiceHeadResultErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type GetServiceHeadResultError = GetServiceHeadResultErrors[keyof GetServiceHeadResultErrors];
+
+export type GetServiceHeadResultResponses = {
+    /**
+     * OK
+     */
+    200: ServiceResult;
+};
+
+export type GetServiceHeadResultResponse = GetServiceHeadResultResponses[keyof GetServiceHeadResultResponses];
 
 export type ListSettingsData = {
     body?: never;
