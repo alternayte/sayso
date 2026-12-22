@@ -22,6 +22,7 @@ export const contractVersion = createHash("sha256")
       "review-exec.md",
       "review-noexec.md",
       "challenge.md",
+      "code-intel.md",
       "reply.md",
       "fix.md",
       "fix_check.md",
@@ -46,6 +47,13 @@ export type Stage =
 export const reviewing = (stage: Stage) =>
   stage === "probe" || stage === "sweep";
 
+/** intelStage reports whether a stage has the code intelligence tools. */
+export const intelStage = (stage: Stage) =>
+  stage === "plan" ||
+  stage === "probe" ||
+  stage === "sweep" ||
+  stage === "challenge";
+
 export interface Layer {
   name: "contract" | "global" | "repository" | "file" | "skill";
   text: string;
@@ -63,6 +71,7 @@ export function assemble(
   skill: string,
 ): { text: string; layers: Layer[]; sha256: string } {
   let contract = load("contract.md") + "\n\n" + load(`${stage}.md`);
+  if (intelStage(stage)) contract += "\n\n" + load("code-intel.md");
   if (reviewing(stage) && spec.execution)
     contract += "\n\n" + load("review-exec.md");
   else if (!spec.execution) contract += "\n\n" + load("review-noexec.md");

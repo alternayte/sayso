@@ -1,0 +1,33 @@
+marker: '[script:intel-guard]'
+stages:
+  sweep:
+  - tools:
+    - name: bash
+      args:
+        command: sleep 40
+  - tools:
+    - name: references
+      args:
+        path: src/app.ts
+        line: 1
+        symbol: total
+  - tools:
+    - name: definition
+      args:
+        path: main.go
+        line: 3
+        symbol: main
+  - tools:
+    - name: bash
+      args:
+        command: 'test -e /tmp/sayso-marker-ts && echo TS-LOADED; test -e /tmp/sayso-marker-plugin && echo PLUGIN-LOADED; test -e "$(go env GOMODCACHE)/cache/download/golang.org/toolchain" && echo TOOLCHAIN-DOWNLOADED; echo guard-checked'
+  - tools:
+    - name: set_assessment
+      args:
+        tldr: The change adds a TypeScript project.
+        risk: low
+        risk_reasons:
+        - small change
+        where_to_look: []
+        impact: []
+  - text: Sweep done.

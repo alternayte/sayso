@@ -1,0 +1,58 @@
+marker: '[script:intel-lsp]'
+stages:
+  plan:
+  - tools:
+    - name: record_hypothesis
+      args:
+        title: Post has a parameter that its callers do not pass
+        files: [ledger/ledger.go, api/handler.go, billing/billing.go]
+        reason: Post now takes a memo, and code outside the diff calls it.
+        path: ledger/ledger.go
+        start_line: 15
+        end_line: 15
+  - text: Plan done.
+  probe+Hypothesis H1:
+  # The language server starts after restore and needs about 30 s on a cold cache; the bash call waits for restore.
+  - tools:
+    - name: bash
+      args:
+        command: sleep 40
+  - tools:
+    - name: callers
+      args:
+        path: ledger/ledger.go
+        line: 15
+        symbol: Post
+  - tools:
+    - name: record_finding
+      args:
+        severity: blocker
+        category: api
+        title: Post has a parameter that Charge does not pass
+        body: Charge calls Post with one argument, so the api package does not build.
+        path: ledger/ledger.go
+        start_line: 15
+        end_line: 15
+        evidence:
+          kind: call_path
+          detail: api/handler.go:12 in Charge calls l.Post(cents) with one argument.
+  - text: Probe done.
+  sweep:
+  - tools:
+    - name: set_assessment
+      args:
+        tldr: Post takes a new memo parameter.
+        risk: high
+        risk_reasons:
+        - signature change
+        where_to_look: []
+        impact: []
+  - text: Sweep done.
+  challenge:
+  - tools:
+    - name: challenge_result
+      args:
+        candidate_id: c1
+        outcome: confirmed
+        reason: Charge passes one argument.
+  - text: Challenge done.

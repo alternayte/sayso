@@ -28,8 +28,14 @@ import (
 	"github.com/alternayte/sayso/skills"
 )
 
-// The agent image of `just images`.
-const agentImage = "sayso-agent:dev"
+// The agent image of `just images`. SAYSO_E2E_AGENT_IMAGE runs another
+// tag, so a second checkout can test its own image.
+var agentImage = func() string {
+	if v := os.Getenv("SAYSO_E2E_AGENT_IMAGE"); v != "" {
+		return v
+	}
+	return "sayso-agent:dev"
+}()
 
 // containerHost is how an agent container reaches this test process.
 const containerHost = "host.docker.internal"

@@ -110,22 +110,43 @@ export function toolVersions(dir: string): Record<string, string> {
   return tools;
 }
 
+/**
+ * stacksOf detects the stacks of a checkout from its root files. Restore
+ * and the language servers use the same rule.
+ */
+export function stacksOf(dir: string): {
+  go: boolean;
+  dotnet: boolean;
+  node: boolean;
+} {
+  const has = (f: string) => existsSync(join(dir, f));
+  return {
+    go: has("go.mod"),
+    dotnet: readdirSync(dir).some(
+      (f) => f.endsWith(".sln") || f.endsWith(".csproj") || f.endsWith(".slnx"),
+    ),
+    node:
+      has("package-lock.json") ||
+      has("pnpm-lock.yaml") ||
+      has("bun.lock") ||
+      has("bun.lockb"),
+  };
+}
+
 /** restoreSteps lists the restore command of each detected stack. */
 export function restoreSteps(
   dir: string,
 ): { name: string; cmd: string; args: string[] }[] {
   const has = (f: string) => existsSync(join(dir, f));
+  const stacks = stacksOf(dir);
   const steps: { name: string; cmd: string; args: string[] }[] = [];
-  if (has("go.mod"))
+  if (stacks.go)
     steps.push({
       name: "go mod download",
       cmd: "go",
       args: ["mod", "download"],
     });
-  const dotnet = readdirSync(dir).some(
-    (f) => f.endsWith(".sln") || f.endsWith(".csproj") || f.endsWith(".slnx"),
-  );
-  if (dotnet)
+  if (stacks.dotnet)
     steps.push({ name: "dotnet restore", cmd: "dotnet", args: ["restore"] });
   if (has("package-lock.json"))
     steps.push({

@@ -16,8 +16,14 @@ import { EventStream, RunnerClient } from "./api.js";
 import { testFiles } from "./paths.js";
 import { loadExtensions } from "./extensions.js";
 import { configureFeeds } from "./feeds.js";
+import { CodeIntel, intelExtension, intelTools, startIndex } from "./intel.js";
 import { connectMcp, mcpToolName, mcpTools } from "./mcp.js";
-import { assemble, contractVersion, type Stage } from "./prompts.js";
+import {
+  assemble,
+  contractVersion,
+  intelStage,
+  type Stage,
+} from "./prompts.js";
 import type {
   Complete,
   EnvironmentOk,
@@ -393,6 +399,11 @@ async function stages(
     .filter((l) => l.status === "open")
     .map((l) => l.id);
   const base = headFiles(ws.base);
+  // Code intelligence covers rounds only (code intelligence spec).
+  const intel =
+    spec.kind === "round"
+      ? new CodeIntel(head, (e) => events.emit(e))
+      : undefined;
   interface StageRun {
     stage: Stage;
     /** id names the session in events and its folders; it defaults to the stage. */
@@ -427,6 +438,7 @@ async function stages(
         : undefined;
     if (writes) mkdirSync(writes, { recursive: true });
     const withMcp = stage !== "plan";
+    const withIntel = intel !== undefined && intelStage(stage);
     const res = await runStage({
       stage,
       stageId: id,
@@ -461,6 +473,7 @@ async function stages(
           emit: (e) => events.emit(e),
         }),
         ...(withMcp ? [mcpTools(mcp.tools)] : []),
+        ...(withIntel ? [intelExtension(intel)] : []),
         ...(spec.skael?.hook && resolved.pulled
           ? [
               skaelActivation({
@@ -490,6 +503,7 @@ async function stages(
       toolNames: [
         ...builtinTools(spec.execution, stage),
         ...saysoToolNames[stage],
+        ...(withIntel ? intelTools : []),
         ...(withMcp ? mcpNames : []),
       ],
       emit: (e) => events.emit(e),
@@ -538,7 +552,12 @@ async function stages(
   };
 
   try {
-    if (spec.kind === "round") {
+    if (spec.kind === "round" && intel) {
+      // The syntax index builds from the checkout before toolchain and
+      // restore; it runs no process (SI-22).
+      const ignore = spec.overlay.ignore ?? [];
+      const idx = startIndex(ws.head, ignore, (e) => events.emit(e));
+      intel.useIndex(idx.ready, idx.stop);
       // The review starts at once. Toolchain, restore and setup run at the
       // same time, and a bash call waits for them (fast review spec).
       let environment: Promise<string | undefined> | undefined;
@@ -566,6 +585,12 @@ async function stages(
           (e: unknown) =>
             `Build environment not available: ${e instanceof Error ? e.message : String(e)}`,
         );
+        // The language servers start after restore, with the run
+        // environment and no other credentials.
+        void environment.then(() => {
+          if (!envStop.signal.aborted)
+            intel.startServers(ws.head, ignore, { ...process.env });
+        });
       }
       const stat = await diffStat(ws, spec.base_sha, spec.head_sha);
       const input: RoundInput = {
@@ -656,6 +681,7 @@ async function stages(
         // repository outlives the run.
         envStop.abort();
         await environment;
+        intel.stop();
         result.environment = envSteps;
       }
     } else if (spec.kind === "reply") {
