@@ -42,6 +42,8 @@ const (
 	TriggerCheckRerequest = "check_rerequest"
 	TriggerReconcile      = "reconcile"
 	TriggerBaseChanged    = "base_changed"
+	// TriggerEarly is a round of an early review (issue #40).
+	TriggerEarly = "early"
 )
 
 // WorkflowID is the ID of the PRReview workflow of one pull request.

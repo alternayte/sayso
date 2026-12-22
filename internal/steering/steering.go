@@ -53,7 +53,7 @@ type QueueFilter struct {
 // Queue lists the rounds with signals and no steering review (§15.4).
 func (a *API) Queue(ctx context.Context, f QueueFilter) ([]QueueItem, error) {
 	rows, err := a.Pool.Query(ctx, `
-		SELECT ro.id::text, rp.full_name, rv.pr_number, ro.head_sha, coalesce(ro.verdict, ''), coalesce(ro.skill_ref->>'source', ''),
+		SELECT ro.id::text, rp.full_name, coalesce(rv.pr_number, 0), ro.head_sha, coalesce(ro.verdict, ''), coalesce(ro.skill_ref->>'source', ''),
 			coalesce(ro.skill_ref->>'version', ''), coalesce(ro.config_snapshot->'profiles'->>'review', ''),
 			array_agg(DISTINCT s.type ORDER BY s.type), max(s.at)
 		FROM steering_signals s
@@ -154,7 +154,7 @@ func (a *API) Case(ctx context.Context, roundID uuid.UUID, webURL string) (CaseF
 	c := CaseFile{Version: 1, ExportedAt: time.Now().UTC()}
 	var skill, prompt, config []byte
 	var reviewID uuid.UUID
-	err := a.Pool.QueryRow(ctx, `SELECT rv.id, rp.full_name, rv.pr_number, rv.author_login, ro.id::text, ro.head_sha, ro.base_sha, ro.status, coalesce(ro.verdict, ''),
+	err := a.Pool.QueryRow(ctx, `SELECT rv.id, rp.full_name, coalesce(rv.pr_number, 0), rv.author_login, ro.id::text, ro.head_sha, ro.base_sha, ro.status, coalesce(ro.verdict, ''),
 			coalesce(ro.risk, ''), coalesce(ro.config_snapshot - 'spec', 'null'), ro.skill_ref, coalesce(ro.prompt_ref, 'null')
 		FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id JOIN repositories rp ON rp.id = rv.repository_id WHERE ro.id = $1`, roundID).
 		Scan(&reviewID, &c.PullRequest.Repository, &c.PullRequest.Number, &c.PullRequest.Author, &c.Round.ID, &c.Round.HeadSHA, &c.Round.BaseSHA, &c.Round.Status,

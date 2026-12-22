@@ -55,3 +55,74 @@ The result is the newest round on that head:
 Each finding has `id` (`S-<n>`), `status`, `severity`, `category`, `blocking`, `pre_existing`, `evidence` (`kind`, `detail`, `test_path`), `challenge` (`outcome`, `reason`), `path`, `start_line`, `end_line`, `title` and `body`.
 
 The challenge outcome is `not_challenged` when the challenge stage did not check the finding: a finding below `challenge_min_severity`, or a repeat of a ledger entry.
+
+## Early review
+
+An early review is a round on a patch that has no pull request yet. A program asks for it before it opens the pull request, and repairs what Sayso finds. When a pull request head later has the same content, Sayso posts the stored result on it and starts no second round.
+
+### Request an early review
+
+```http
+POST /api/v1/service/early-reviews
+Idempotency-Key: <run id>/<attempt>
+```
+
+```json
+{
+  "repository": "acme/payments",
+  "base_sha": "<sha>",
+  "tree_sha": "<sha>",
+  "patch": "<base64>",
+  "patch_sha256": "<hex>",
+  "title": "Split keeps the remainder",
+  "run_url": "https://factoree.example.test/runs/<id>",
+  "previous_id": "<early review id>",
+  "pull_request": 42
+}
+```
+
+Sayso answers `202` with `{ "id": "...", "status": "queued" }`.
+
+| Field | Use |
+|---|---|
+| `base_sha` | A commit that exists on GitHub. |
+| `patch` | A git patch from the base to the full change, base64. It can hold binary files (`git diff --binary`). At most 10 MB. |
+| `patch_sha256` | Sayso refuses the request when it does not match the patch. |
+| `tree_sha` | The tree of the base plus the patch. The run fails before a stage, a restore or a setup step starts when its tree is different. |
+| `title` | The agent reads it as data, in place of a pull request title. |
+| `run_url` | Optional. An `http` or `https` link to the run that asks. The Early reviews page shows it. |
+| `previous_id` | Optional. The early review of an earlier attempt. The new one starts with its ledger, and the IDs (`S-<n>`) stay the same. The plan stage focuses on the change from the earlier patch. |
+| `pull_request` | Optional. The pull request that the patch will update. The early review starts with its ledger, including what people dismissed, and takes new IDs from its counter. |
+
+The same `Idempotency-Key` with the same content returns the same early review and starts nothing. The same key with other content gets 409.
+
+A new request with the same `run_url`, or one that names a queued or running early review in `previous_id`, cancels that early review. Its reason is "Cancelled for a newer attempt".
+
+Finding IDs come from one sequence per pull request. An early review with `pull_request`, or with an earlier attempt that had one, takes its new IDs from that sequence. An early review with no pull request numbers its own findings. They get their final IDs from the sequence of the pull request when Sayso posts the early review there, and the result then shows the final IDs.
+
+Sayso refuses a request for a repository in `off` or `shadow` mode, and when the monthly budget is spent. The round budget, `max_concurrent_rounds` and the admission queue apply as for each round. Sayso stores the patch as run data, with the retention of its store.
+
+During an early review, Sayso writes nothing to GitHub: no branch, commit, check run, comment or reaction. The early review does not change the ledger of a pull request until Sayso posts it.
+
+### Read an early review
+
+```http
+GET /api/v1/service/early-reviews/<id>
+```
+
+The result has the fields of the result of a head, and also `posted`: the pull request and the head where Sayso posted it, or `null`. A failed, cancelled or over-budget early review has its `reason` and no verdict.
+
+### On the pull request
+
+When a pull request opens or gets a new head, Sayso compares its merge base and the tree of its head with the finished early reviews of the repository. When both match:
+
+- Sayso posts the stored review, the summary and the check run on that head, with no debounce, no admission wait and no agent run. The mode at that time decides what Sayso posts.
+- Each open finding gets an inline comment. A finding that the patch fixed before the pull request shows as fixed. When its thread exists on the pull request, Sayso replies and resolves it.
+- A finding that a person dismissed or resolved on the pull request keeps that status.
+- A draft pull request gets the result too. When it becomes ready for review, no second round starts.
+- A pull request with the `sayso:skip` label or a paused review gets no result. After the label goes or the review resumes, the next reconciler run posts the result if the head still matches.
+- `/sayso review` and a check rerun start a new round.
+
+When the pull request opens while its early review still runs, the check run shows the early review in progress, and Sayso posts the result when it ends. When the early review fails, is cancelled or spends its budget, the head gets a normal round. A draft gets no normal round: its check shows why the early review ended.
+
+Maintainers see each early review on the **Early reviews** page and can cancel a queued or running one.

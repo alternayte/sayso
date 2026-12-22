@@ -47,6 +47,20 @@ type Spec struct {
 	Execution       bool              `json:"execution" doc:"False: no stage may run a command or write a file (SI-21)."`
 	Reply           *ReplyInput       `json:"reply,omitempty"`
 	Fix             *FixInput         `json:"fix,omitempty"`
+	// EarlyReview is set for a round on a patch that has no pull request
+	// yet. HeadSHA is then empty: the run builds the head from the base and
+	// the patch (issue #40).
+	EarlyReview *SpecEarlyReview `json:"early_review,omitempty"`
+}
+
+// SpecEarlyReview is the patch of an early review. The run reads it from
+// GET /patches/head, applies it to the base before any stage, restore or
+// setup step, and fails when the tree of the result is not TreeSHA.
+type SpecEarlyReview struct {
+	TreeSHA string `json:"tree_sha"`
+	// Previous: GET /patches/previous holds the patch of the earlier
+	// attempt. The plan stage then focuses on the change from it.
+	Previous bool `json:"previous"`
 }
 
 type SpecRepository struct {

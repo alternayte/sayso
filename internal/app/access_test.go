@@ -106,11 +106,15 @@ var required = map[string]string{
 	"revoke-service-key":        "admin",
 	"get-service-connection":    "viewer",
 	"get-service-head-result":   "viewer",
+	"create-early-review":       "maintainer",
+	"get-early-review":          "maintainer",
+	"list-early-reviews":        "viewer",
+	"cancel-early-review":       "maintainer",
 }
 
 // serviceOps are the operations that a service key may call (issue #38).
 // A key gets 403 on every other operation.
-var serviceOps = map[string]bool{"get-service-connection": true, "get-service-head-result": true}
+var serviceOps = map[string]bool{"get-service-connection": true, "get-service-head-result": true, "create-early-review": true, "get-early-review": true}
 
 type bearer struct{ key string }
 

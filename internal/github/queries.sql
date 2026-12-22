@@ -51,5 +51,5 @@ SELECT webhook_secret_id FROM github_app LIMIT 1;
 -- name: HasActiveRound :one
 SELECT EXISTS (
     SELECT 1 FROM rounds r JOIN reviews v ON v.id = r.review_id
-    WHERE v.repository_id = $1 AND v.pr_number = $2 AND r.head_sha = $3
+    WHERE v.repository_id = $1 AND v.pr_number = @pr_number::int AND r.head_sha = $2
       AND r.status IN ('queued', 'running', 'publishing', 'done'));

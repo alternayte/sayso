@@ -727,6 +727,249 @@
         ],
         "type": "object"
       },
+      "EarlyCreated": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "type": "object"
+      },
+      "EarlyItem": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "posted": {
+            "$ref": "#/components/schemas/PostedBody"
+          },
+          "pull_request": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "round_id": {
+            "type": "string"
+          },
+          "run_url": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "repository",
+          "title",
+          "status",
+          "round_id",
+          "requested_by",
+          "created_at",
+          "posted"
+        ],
+        "type": "object"
+      },
+      "EarlyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "base_sha": {
+            "description": "A commit that exists on GitHub",
+            "pattern": "^[0-9a-f]{40}$",
+            "type": "string"
+          },
+          "patch": {
+            "contentEncoding": "base64",
+            "description": "The git patch from the base to the full change, base64. It can hold binary files. At most 10 MB.",
+            "type": "string"
+          },
+          "patch_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "previous_id": {
+            "description": "The early review of an earlier attempt of the same run",
+            "type": "string"
+          },
+          "pull_request": {
+            "description": "The pull request that the patch will update",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "repository": {
+            "description": "owner/name",
+            "type": "string"
+          },
+          "run_url": {
+            "description": "An http or https link to the run that asks",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "title": {
+            "description": "The agent reads it as data, in place of a pull request title",
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "tree_sha": {
+            "description": "The tree of the base plus the patch",
+            "pattern": "^[0-9a-f]{40}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "base_sha",
+          "tree_sha",
+          "patch",
+          "patch_sha256",
+          "title"
+        ],
+        "type": "object"
+      },
+      "EarlyResult": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "findings": {
+            "description": "The open findings of the ledger and the findings that this round closed",
+            "items": {
+              "$ref": "#/components/schemas/ServiceFinding"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "description": "A blocking verdict fails the check only in gate",
+            "enum": [
+              "off",
+              "shadow",
+              "comment",
+              "gate"
+            ],
+            "type": "string"
+          },
+          "override": {
+            "$ref": "#/components/schemas/OverrideBody",
+            "description": "A maintainer used /sayso override: the check is success whatever the verdict"
+          },
+          "posted": {
+            "$ref": "#/components/schemas/PostedBody",
+            "description": "The pull request head where Sayso posted the result"
+          },
+          "previous_id": {
+            "type": "string"
+          },
+          "pull_request": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Why the round failed, was cancelled or was skipped",
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "risk": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "round_id": {
+            "type": "string"
+          },
+          "round_url": {
+            "type": "string"
+          },
+          "run_url": {
+            "type": "string"
+          },
+          "status": {
+            "description": "none when the head has no round yet",
+            "enum": [
+              "none",
+              "queued",
+              "running",
+              "publishing",
+              "done",
+              "failed",
+              "cancelled",
+              "budget_exceeded",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "blocking",
+              "changes_suggested",
+              "looks_good"
+            ],
+            "type": "string"
+          },
+          "waits_for": {
+            "description": "What a queued round waits for",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "repository",
+          "title",
+          "requested_by",
+          "created_at",
+          "posted",
+          "status",
+          "mode",
+          "override",
+          "findings"
+        ],
+        "type": "object"
+      },
       "Effective": {
         "additionalProperties": false,
         "properties": {
@@ -2015,6 +2258,28 @@
         ],
         "type": "object"
       },
+      "PostedBody": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "head_sha": {
+            "type": "string"
+          },
+          "pull_request": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pull_request",
+          "head_sha",
+          "at"
+        ],
+        "type": "object"
+      },
       "Preset": {
         "additionalProperties": false,
         "properties": {
@@ -2837,6 +3102,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "early_title": {
+            "type": "string"
+          },
           "findings": {
             "items": {
               "$ref": "#/components/schemas/FindingBody"
@@ -2867,6 +3135,7 @@
             "type": "string"
           },
           "number": {
+            "description": "0 for an early review that Sayso has not posted",
             "format": "int64",
             "type": "integer"
           },
@@ -4806,6 +5075,85 @@
         },
         "tags": [
           "diagnostics"
+        ]
+      }
+    },
+    "/api/v1/early-reviews": {
+      "get": {
+        "operationId": "list-early-reviews",
+        "parameters": [
+          {
+            "description": "owner/name",
+            "explode": false,
+            "in": "query",
+            "name": "repository",
+            "schema": {
+              "description": "owner/name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EarlyItem"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "early reviews"
+        ]
+      }
+    },
+    "/api/v1/early-reviews/{id}/cancel": {
+      "post": {
+        "operationId": "cancel-early-review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "early reviews"
         ]
       }
     },
@@ -7420,6 +7768,103 @@
         "summary": "Test the connection",
         "tags": [
           "service"
+        ]
+      }
+    },
+    "/api/v1/service/early-reviews": {
+      "post": {
+        "description": "Reviews a patch before its pull request exists. One Idempotency-Key gives one early review.",
+        "operationId": "create-early-review",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EarlyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarlyCreated"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Request an early review",
+        "tags": [
+          "early reviews"
+        ]
+      }
+    },
+    "/api/v1/service/early-reviews/{id}": {
+      "get": {
+        "description": "Returns the state and result of an early review, and the pull request head where Sayso posted it.",
+        "operationId": "get-early-review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarlyResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read an early review",
+        "tags": [
+          "early reviews"
         ]
       }
     },

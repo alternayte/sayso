@@ -71,18 +71,18 @@ func (q *Queries) GetApp(ctx context.Context) (GithubApp, error) {
 const hasActiveRound = `-- name: HasActiveRound :one
 SELECT EXISTS (
     SELECT 1 FROM rounds r JOIN reviews v ON v.id = r.review_id
-    WHERE v.repository_id = $1 AND v.pr_number = $2 AND r.head_sha = $3
+    WHERE v.repository_id = $1 AND v.pr_number = $3::int AND r.head_sha = $2
       AND r.status IN ('queued', 'running', 'publishing', 'done'))
 `
 
 type HasActiveRoundParams struct {
 	RepositoryID uuid.UUID
-	PrNumber     int32
 	HeadSha      string
+	PrNumber     int32
 }
 
 func (q *Queries) HasActiveRound(ctx context.Context, arg HasActiveRoundParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasActiveRound, arg.RepositoryID, arg.PrNumber, arg.HeadSha)
+	row := q.db.QueryRow(ctx, hasActiveRound, arg.RepositoryID, arg.HeadSha, arg.PrNumber)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

@@ -69,6 +69,12 @@ type Decision struct {
 	RoundID *uuid.UUID `json:"round_id,omitempty"`
 	Reason  string     `json:"reason,omitempty"`
 	Paused  bool       `json:"paused,omitempty"`
+	// Posted: RoundID is a finished early review that Decide made the
+	// round of this head. It needs Publish only (issue #40).
+	Posted bool `json:"posted,omitempty"`
+	// Claimed: a running early review of the same content is the round of
+	// this head. It replaces the round of an older head.
+	Claimed bool `json:"claimed,omitempty"`
 }
 
 // DecideInput holds the IDs of a round candidate.
@@ -114,9 +120,17 @@ func (a *Activities) Decide(ctx context.Context, in DecideInput) (Decision, erro
 		return Decision{}, err
 	}
 	explicit := in.Trigger == signals.TriggerCommand || in.Trigger == signals.TriggerCheckRerequest
-	if d := a.blocked(ctx, pr, in.Paused, explicit); d.Reason != "" {
+	// A draft gets no round, but it gets the result of an early review of
+	// the same content (issue #40).
+	// Each other rule wins over the draft rule: a draft with the skip label
+	// or a paused review gets nothing.
+	undrafted := pr
+	undrafted.Draft = false
+	if d := a.blocked(ctx, undrafted, in.Paused, explicit); d.Reason != "" {
 		return d, nil
 	}
+	blocked := a.blocked(ctx, pr, in.Paused, explicit)
+	draft := pr.Draft
 	// The base of a round is the merge base: the base branch can move after
 	// the branch point, and its newer commits are not part of the change.
 	base, err := gh.Client.MergeBase(ctx, gh.Token, gh.Inst, full, pr.Base.SHA, head)
@@ -125,6 +139,44 @@ func (a *Activities) Decide(ctx context.Context, in DecideInput) (Decision, erro
 	}
 	if _, err := a.Pool.Exec(ctx, `UPDATE reviews SET base_sha = $2 WHERE id = $1`, in.ReviewID, base); err != nil {
 		return Decision{}, err
+	}
+	if err := a.dropClaims(ctx, gh, full, mode, in.ReviewID, head); err != nil {
+		return Decision{}, err
+	}
+	if !explicit {
+		m, err := a.matchEarly(ctx, gh, full, repoID, in.ReviewID, base, head)
+		if err != nil {
+			return Decision{}, err
+		}
+		switch {
+		case m == nil:
+		case m.Posted:
+			return Decision{RoundID: &m.RoundID, Posted: true}, nil
+		case m.Status == "done":
+			var id uuid.UUID
+			err := pgx.BeginFunc(ctx, a.Pool, func(tx pgx.Tx) error {
+				var err error
+				id, err = postEarly(ctx, tx, m.ID, in.ReviewID, head)
+				return err
+			})
+			if err != nil && !errors.Is(err, errEarlyPosted) {
+				return Decision{}, err
+			}
+			if err == nil {
+				return Decision{RoundID: &id, Posted: true}, nil
+			}
+		default:
+			claimed, err := a.claimEarly(ctx, gh, full, mode, m, in.ReviewID, head)
+			if err != nil {
+				return Decision{}, err
+			}
+			if claimed {
+				return Decision{Reason: "an early review of this content runs", Claimed: true}, nil
+			}
+		}
+	}
+	if draft {
+		return blocked, nil
 	}
 	if !explicit {
 		var n int
@@ -147,12 +199,24 @@ func (a *Activities) Decide(ctx context.Context, in DecideInput) (Decision, erro
 	}
 	id := uuid.Must(uuid.NewV7())
 	trigger := in.Trigger
-	if _, err := a.Pool.Exec(ctx, `INSERT INTO rounds (id, review_id, head_sha, base_sha, trigger, starts_at, waits_for) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		id, in.ReviewID, head, base, trigger, in.StartsAt, waits); err != nil {
+	// The check run of an early review that this head waited for, and that
+	// did not finish, becomes the check run of the new round.
+	var check *int64
+	err = a.Pool.QueryRow(ctx, `WITH c AS (SELECT id, claim_check_id FROM early_reviews WHERE repository_id = $1 AND claim_head_sha = $2
+			AND claim_check_id IS NOT NULL AND claim_review_id IS NULL AND posted_at IS NULL LIMIT 1 FOR UPDATE)
+		UPDATE early_reviews e SET claim_check_id = NULL FROM c WHERE e.id = c.id RETURNING c.claim_check_id`,
+		repoID, head).Scan(&check)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return Decision{}, err
+	}
+	if _, err := a.Pool.Exec(ctx, `INSERT INTO rounds (id, review_id, head_sha, base_sha, trigger, starts_at, waits_for, check_run_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		id, in.ReviewID, head, base, trigger, in.StartsAt, waits, check); err != nil {
 		return Decision{}, err
 	}
 	return Decision{RoundID: &id}, nil
 }
+
+const draftReason = "the pull request is a draft"
 
 // blocked applies the rules that stop a round on a pull request as GitHub
 // has it now. The reason is empty when nothing blocks.
@@ -163,7 +227,7 @@ func (a *Activities) blocked(ctx context.Context, pr github.PullRequest, paused,
 	case a.AppLogin != nil && strings.EqualFold(pr.User.Login, a.AppLogin(ctx)):
 		return Decision{Reason: "Sayso opened this pull request"}
 	case pr.Draft:
-		return Decision{Reason: "the pull request is a draft", Paused: true}
+		return Decision{Reason: draftReason, Paused: true}
 	case slices.ContainsFunc(pr.Labels, func(l struct {
 		Name string `json:"name"`
 	}) bool {
@@ -331,14 +395,6 @@ func (a *Activities) ResolveConfig(ctx context.Context, roundID uuid.UUID) error
 	if err != nil {
 		return err
 	}
-	promptGlobal, err := a.Guidance.Layer(ctx, nil)
-	if err != nil {
-		return err
-	}
-	promptRepo, err := a.Guidance.Layer(ctx, &repo.ID)
-	if err != nil {
-		return err
-	}
 	pr, err := gh.Client.GetPull(ctx, gh.Token, gh.Inst, repo.FullName, number)
 	if err != nil {
 		return err
@@ -365,6 +421,80 @@ func (a *Activities) ResolveConfig(ctx context.Context, roundID uuid.UUID) error
 		labels = append(labels, l.Name)
 	}
 
+	tx, err := a.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	ledger, err := findings.List(ctx, tx, reviewID)
+	_ = tx.Rollback(ctx)
+	if err != nil {
+		return err
+	}
+	// The ledger carries the last replies in each finding thread (§8.7).
+	var comments []github.PullComment
+	for _, f := range ledger {
+		if f.Status == findings.StatusOpen && f.CommentID != nil {
+			if comments, err = gh.Client.PullComments(ctx, gh.Token, gh.Inst, repo.FullName, number); err != nil {
+				return err
+			}
+			break
+		}
+	}
+	sayso := a.appLogin(ctx)
+	entries := []runner.LedgerEntry{}
+	for _, f := range ledger {
+		if f.Status != findings.StatusOpen {
+			continue
+		}
+		e := runner.LedgerEntry{ID: f.Label(), Severity: f.Severity, Category: f.Category, Title: f.Title, Path: f.Path,
+			StartLine: f.StartLine, EndLine: f.EndLine, Status: f.Status}
+		if f.CommentID != nil {
+			var thread []runner.Comment
+			for _, c := range comments {
+				if c.ID == *f.CommentID || c.InReplyTo == *f.CommentID {
+					thread = append(thread, runner.Comment{Author: c.User.Login, Body: c.Body})
+				}
+			}
+			setReplies(&e, thread, sayso)
+		}
+		entries = append(entries, e)
+	}
+	// The plan stage focuses on the commits after the last completed round.
+	var previous string
+	if err := a.Pool.QueryRow(ctx, `SELECT head_sha FROM rounds WHERE review_id = $1 AND id <> $2 AND status = 'done' AND head_sha <> $3
+		ORDER BY coalesce(finished_at, created_at) DESC LIMIT 1`, reviewID, roundID, head).Scan(&previous); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	pull := runner.SpecPullRequest{Number: number, Title: pr.Title, Body: pr.Body, Labels: labels, Author: pr.User.Login, DiffStat: fmt.Sprintf("%d files, +%d -%d", len(files), adds, dels), ChangedFiles: changed}
+	return a.storeConfig(ctx, roundConfig{RoundID: roundID, Repo: repo, Effective: eff, Skill: skill, Skael: skael, Base: base, Head: head, Previous: previous,
+		PullRequest: pull, Ledger: entries})
+}
+
+// roundConfig is what storeConfig needs to build the spec of a round.
+type roundConfig struct {
+	RoundID              uuid.UUID
+	Repo                 repos.Repository
+	Effective            repos.Effective
+	Skill                runner.Skill
+	Skael                *runner.Skael
+	Base, Head, Previous string
+	PullRequest          runner.SpecPullRequest
+	Ledger               []runner.LedgerEntry
+	Early                *runner.SpecEarlyReview
+}
+
+// storeConfig resolves the models, extensions, feeds, prompts and limits
+// of a round and stores its config snapshot with the spec.
+func (a *Activities) storeConfig(ctx context.Context, rc roundConfig) error {
+	eff, repo, roundID, base := rc.Effective, rc.Repo, rc.RoundID, rc.Base
+	promptGlobal, err := a.Guidance.Layer(ctx, nil)
+	if err != nil {
+		return err
+	}
+	promptRepo, err := a.Guidance.Layer(ctx, &repo.ID)
+	if err != nil {
+		return err
+	}
 	profiles := map[string]string{"review": eff.Profiles["review"], "challenge": eff.Profiles["challenge"]}
 	var models []runner.Model
 	budget := 0.0
@@ -418,44 +548,6 @@ func (a *Activities) ResolveConfig(ctx context.Context, roundID uuid.UUID) error
 	for _, m := range eff.MCP {
 		mcp = append(mcp, runner.SpecMCP{Name: m})
 	}
-	tx, err := a.Pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	ledger, err := findings.List(ctx, tx, reviewID)
-	_ = tx.Rollback(ctx)
-	if err != nil {
-		return err
-	}
-	// The ledger carries the last replies in each finding thread (§8.7).
-	var comments []github.PullComment
-	for _, f := range ledger {
-		if f.Status == findings.StatusOpen && f.CommentID != nil {
-			if comments, err = gh.Client.PullComments(ctx, gh.Token, gh.Inst, repo.FullName, number); err != nil {
-				return err
-			}
-			break
-		}
-	}
-	sayso := a.appLogin(ctx)
-	entries := []runner.LedgerEntry{}
-	for _, f := range ledger {
-		if f.Status != findings.StatusOpen {
-			continue
-		}
-		e := runner.LedgerEntry{ID: f.Label(), Severity: f.Severity, Category: f.Category, Title: f.Title, Path: f.Path,
-			StartLine: f.StartLine, EndLine: f.EndLine, Status: f.Status}
-		if f.CommentID != nil {
-			var thread []runner.Comment
-			for _, c := range comments {
-				if c.ID == *f.CommentID || c.InReplyTo == *f.CommentID {
-					thread = append(thread, runner.Comment{Author: c.User.Login, Body: c.Body})
-				}
-			}
-			setReplies(&e, thread, sayso)
-		}
-		entries = append(entries, e)
-	}
 	overlay := runner.Overlay{Instructions: eff.Instructions, Ignore: eff.Ignore, Nits: eff.Nits, Block: eff.Block, Toolchain: eff.Toolchain, Restore: eff.Restore,
 		Setup: eff.Setup, MaxInlineComments: eff.MaxInlineComments}
 	if overlay.Toolchain == "" {
@@ -471,24 +563,18 @@ func (a *Activities) ResolveConfig(ctx context.Context, roundID uuid.UUID) error
 		_ = a.Pool.QueryRow(ctx, `SELECT image FROM agent_images WHERE is_default`).Scan(&image)
 	}
 	timeout := a.intSetting(ctx, settings.RoundTimeoutMinutes, 30)
-	// The plan stage focuses on the commits after the last completed round.
-	var previous string
-	if err := a.Pool.QueryRow(ctx, `SELECT head_sha FROM rounds WHERE review_id = $1 AND id <> $2 AND status = 'done' AND head_sha <> $3
-		ORDER BY coalesce(finished_at, created_at) DESC LIMIT 1`, reviewID, roundID, head).Scan(&previous); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
 	spec := runner.Spec{
 		Kind:            "round",
 		Stages:          []string{runner.StagePlan, runner.StageProbe, runner.StageSweep, runner.StageLedger, runner.StageChallenge},
 		Repository:      runner.SpecRepository{FullName: repo.FullName, DefaultBranch: repo.DefaultBranch},
 		BaseSHA:         base,
-		HeadSHA:         head,
-		PreviousHeadSHA: previous,
-		PullRequest:     runner.SpecPullRequest{Number: number, Title: pr.Title, Body: pr.Body, Labels: labels, Author: pr.User.Login, DiffStat: fmt.Sprintf("%d files, +%d -%d", len(files), adds, dels), ChangedFiles: changed},
-		Ledger:          entries,
+		HeadSHA:         rc.Head,
+		PreviousHeadSHA: rc.Previous,
+		PullRequest:     rc.PullRequest,
+		Ledger:          rc.Ledger,
 		Overlay:         overlay,
-		Skill:           skill,
-		Skael:           skael,
+		Skill:           rc.Skill,
+		Skael:           rc.Skael,
 		Profiles:        profiles,
 		MCP:             mcp,
 		Extensions:      ext,
@@ -496,8 +582,9 @@ func (a *Activities) ResolveConfig(ctx context.Context, roundID uuid.UUID) error
 		Limits: runner.Limits{MaxFindings: a.intSetting(ctx, settings.MaxFindingsPerRound, 25), MaxToolCallsPerStage: a.intSetting(ctx, settings.MaxToolCallsPerStage, 200),
 			TimeoutSeconds: timeout * 60, SetupTimeoutSeconds: a.intSetting(ctx, settings.SetupTimeoutMinutes, 10) * 60, ChallengeMinSeverity: eff.ChallengeMin,
 			MaxParallelSessions: a.intSetting(ctx, settings.MaxParallelSessions, 4)},
-		Prompts:   runner.Prompts{Global: promptGlobal, Repository: promptRepo, File: runner.PromptLayer{Version: base, Text: eff.Instructions}},
-		Execution: eff.Execution,
+		Prompts:     runner.Prompts{Global: promptGlobal, Repository: promptRepo, File: runner.PromptLayer{Version: base, Text: eff.Instructions}},
+		Execution:   eff.Execution,
+		EarlyReview: rc.Early,
 	}
 	// Extension secrets stay out of the stored snapshot; RunAgent reads them again.
 	stored := spec
@@ -774,10 +861,22 @@ func (a *Activities) ReconcileLedger(ctx context.Context, roundID uuid.UUID) (Re
 	if len(applied) > 0 {
 		return Reconciled{}, nil
 	}
-	out, err := findings.Reconcile(ctx, tx, findings.Input{ReviewID: reviewID, RepositoryID: repoID, RoundID: roundID, HeadSHA: head, Result: *res,
-		Block: cfg.Overlay.Block, Threshold: threshold})
+	// Finding numbers come from one counter per pull request: an early
+	// review of the pull request and its normal rounds never give the same
+	// S-<n> to two findings (issue #40).
+	counter, floor, err := seqCounter(ctx, tx, reviewID, roundID)
 	if err != nil {
 		return Reconciled{}, err
+	}
+	out, err := findings.Reconcile(ctx, tx, findings.Input{ReviewID: reviewID, RepositoryID: repoID, RoundID: roundID, HeadSHA: head, Result: *res,
+		Block: cfg.Overlay.Block, Threshold: threshold, SeqFloor: floor})
+	if err != nil {
+		return Reconciled{}, err
+	}
+	if counter != nil {
+		if _, err := tx.Exec(ctx, `UPDATE reviews SET seq_reserved = greatest(seq_reserved, $2) WHERE id = $1`, *counter, out.MaxSeq); err != nil {
+			return Reconciled{}, err
+		}
 	}
 	outRaw, _ := json.Marshal(out)
 	var assessment, skillRef, promptRef []byte
@@ -806,6 +905,34 @@ func (a *Activities) ReconcileLedger(ctx context.Context, roundID uuid.UUID) (Re
 		return Reconciled{}, err
 	}
 	return Reconciled{}, tx.Commit(ctx)
+}
+
+// seqCounter locks the finding counter of a round and returns the lowest
+// number that its new findings must stay above. For an early review that
+// started from a pull request, the counter is the one of that pull
+// request, and it returns that review so the caller can move the counter.
+func seqCounter(ctx context.Context, tx pgx.Tx, reviewID, roundID uuid.UUID) (*uuid.UUID, int, error) {
+	var kind string
+	var reserved int
+	if err := tx.QueryRow(ctx, `SELECT kind, seq_reserved FROM reviews WHERE id = $1 FOR UPDATE`, reviewID).Scan(&kind, &reserved); err != nil {
+		return nil, 0, err
+	}
+	if kind != "early" {
+		return nil, reserved, nil
+	}
+	var pull *uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT pull_review_id FROM early_reviews WHERE round_id = $1`, roundID).Scan(&pull); err != nil {
+		return nil, 0, err
+	}
+	if pull == nil {
+		return nil, 0, nil
+	}
+	var top int
+	if err := tx.QueryRow(ctx, `SELECT greatest(seq_reserved, (SELECT coalesce(max(seq), 0) FROM findings WHERE review_id = $1)) FROM reviews WHERE id = $1 FOR UPDATE`,
+		*pull).Scan(&top); err != nil {
+		return nil, 0, err
+	}
+	return pull, top, nil
 }
 
 // Publish posts the round and sets it done (§7.2 step 5).

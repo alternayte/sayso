@@ -103,6 +103,15 @@ type runOpts struct {
 	feeds      []string
 	skael      *runner.Skael
 	parallel   int
+	// early runs an early review of pull.Files instead of a pull request.
+	// A wrong tree sets another tree_sha than the one of the patch.
+	early *earlyOpts
+}
+
+type earlyOpts struct {
+	wrongTree bool
+	// previous is the files of the earlier attempt.
+	previous map[string]string
 }
 
 type outcome struct {
@@ -144,7 +153,13 @@ func (h *harness) start(t *testing.T, o runOpts) outcome {
 	if o.beforeHead != nil {
 		o.beforeHead()
 	}
-	pr := h.e.GitHub.OpenPull(o.repo, o.pull)
+	var pr *fakegh.Pull
+	if o.early == nil {
+		pr = h.e.GitHub.OpenPull(o.repo, o.pull)
+	} else {
+		base, _, _ := h.e.GitHub.Patch(o.repo, map[string]string{})
+		pr = &fakegh.Pull{BaseSHA: base, Title: "Early change", Author: o.pull.Author}
+	}
 	skill := o.skill
 	if skill == nil {
 		files, err := skills.Builtin()
@@ -186,6 +201,14 @@ func (h *harness) start(t *testing.T, o runOpts) outcome {
 	}
 	nr := runner.NewRun{Kind: "round", RepositoryID: &repoID, Models: o.models, Spec: spec}
 	var round uuid.UUID
+	if o.early != nil {
+		round = h.earlyRound(t, repoID, o)
+		nr.RoundID = &round
+		nr.Spec.HeadSHA = ""
+		var tree string
+		_ = h.e.Deps.Pool.QueryRow(ctx, `SELECT tree_sha FROM early_reviews WHERE round_id = $1`, round).Scan(&tree)
+		nr.Spec.EarlyReview = &runner.SpecEarlyReview{TreeSHA: tree, Previous: o.early.previous != nil}
+	}
 	if o.skael != nil {
 		round = uuid.Must(uuid.NewV7())
 		review := uuid.Must(uuid.NewV7())
@@ -233,6 +256,41 @@ func (h *harness) start(t *testing.T, o runOpts) outcome {
 		}
 	}
 	return outcome{run: got, reason: reason, logs: logsText, pull: pr, round: round}
+}
+
+// earlyRound stores an early review of o.pull.Files with its patch, and an
+// earlier attempt when o.early.previous is set, and returns its round.
+func (h *harness) earlyRound(t *testing.T, repoID uuid.UUID, o runOpts) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	storeID, store, err := h.e.F.Stores.Default(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(files map[string]string, previous *uuid.UUID, wrong bool) (uuid.UUID, uuid.UUID) {
+		base, tree, patch := h.e.GitHub.Patch(o.repo, files)
+		if wrong {
+			tree = strings.Repeat("f", 40)
+		}
+		id, review, round := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+		key := "early-reviews/" + id.String() + "/patch"
+		if err := store.Put(ctx, key, strings.NewReader(string(patch)), int64(len(patch))); err != nil {
+			t.Fatal(err)
+		}
+		h.e.SQL(t, `INSERT INTO reviews (id, repository_id, kind, workflow_id) VALUES ($1, $2, 'early', $3)`, review, repoID, "early/"+id.String())
+		h.e.SQL(t, `INSERT INTO rounds (id, review_id, head_sha, base_sha, trigger, status) VALUES ($1, $2, '', $3, 'early', 'running')`, round, review, base)
+		h.e.SQL(t, `INSERT INTO early_reviews (id, repository_id, review_id, round_id, idempotency_key, request_sha256, base_sha, tree_sha, patch_sha256, patch_bytes,
+			patch_store_id, patch_key, title, previous_id, requested_by) VALUES ($1, $2, $3, $4, $5, '', $6, $7, '', $8, $9, $10, 'Early change', $11, 'factoree')`,
+			id, repoID, review, round, id.String(), base, tree, len(patch), storeID, key, previous)
+		return id, round
+	}
+	var previous *uuid.UUID
+	if o.early.previous != nil {
+		id, _ := add(o.early.previous, nil, false)
+		previous = &id
+	}
+	_, round := add(o.pull.Files, previous, o.early.wrongTree)
+	return round
 }
 
 func quote(args []string) []string {

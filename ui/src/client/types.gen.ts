@@ -200,6 +200,105 @@ export type DismissFindingRequest = {
     reason: string;
 };
 
+export type EarlyCreated = {
+    id: string;
+    status: string;
+};
+
+export type EarlyItem = {
+    created_at: string;
+    id: string;
+    posted: PostedBody;
+    pull_request?: number;
+    reason?: string;
+    repository: string;
+    requested_by: string;
+    round_id: string;
+    run_url?: string;
+    status: string;
+    title: string;
+    verdict?: string;
+};
+
+export type EarlyRequest = {
+    /**
+     * A commit that exists on GitHub
+     */
+    base_sha: string;
+    /**
+     * The git patch from the base to the full change, base64. It can hold binary files. At most 10 MB.
+     */
+    patch: string;
+    patch_sha256: string;
+    /**
+     * The early review of an earlier attempt of the same run
+     */
+    previous_id?: string;
+    /**
+     * The pull request that the patch will update
+     */
+    pull_request?: number;
+    /**
+     * owner/name
+     */
+    repository: string;
+    /**
+     * An http or https link to the run that asks
+     */
+    run_url?: string;
+    /**
+     * The agent reads it as data, in place of a pull request title
+     */
+    title: string;
+    /**
+     * The tree of the base plus the patch
+     */
+    tree_sha: string;
+};
+
+export type EarlyResult = {
+    created_at: string;
+    /**
+     * The open findings of the ledger and the findings that this round closed
+     */
+    findings: Array<ServiceFinding>;
+    id: string;
+    /**
+     * A blocking verdict fails the check only in gate
+     */
+    mode: 'off' | 'shadow' | 'comment' | 'gate';
+    /**
+     * A maintainer used /sayso override: the check is success whatever the verdict
+     */
+    override: OverrideBody;
+    /**
+     * The pull request head where Sayso posted the result
+     */
+    posted: PostedBody;
+    previous_id?: string;
+    pull_request?: number;
+    /**
+     * Why the round failed, was cancelled or was skipped
+     */
+    reason?: string;
+    repository: string;
+    requested_by: string;
+    risk?: 'low' | 'medium' | 'high' | 'critical';
+    round_id?: string;
+    round_url?: string;
+    run_url?: string;
+    /**
+     * none when the head has no round yet
+     */
+    status: 'none' | 'queued' | 'running' | 'publishing' | 'done' | 'failed' | 'cancelled' | 'budget_exceeded' | 'skipped';
+    title: string;
+    verdict?: 'blocking' | 'changes_suggested' | 'looks_good';
+    /**
+     * What a queued round waits for
+     */
+    waits_for?: string;
+};
+
 export type Effective = {
     block: boolean;
     challenge_min_severity: string;
@@ -605,6 +704,12 @@ export type PlanBody = {
     changes: Array<ConfigChange>;
 };
 
+export type PostedBody = {
+    at: string;
+    head_sha: string;
+    pull_request: number;
+};
+
 export type Preset = {
     api_type: string;
     auth_header?: string;
@@ -830,6 +935,7 @@ export type RoundBody = {
     can_cancel: boolean;
     config?: unknown;
     created_at: string;
+    early_title?: string;
     findings: Array<FindingBody>;
     finished_at: string | null;
     head_sha: string;
@@ -839,6 +945,9 @@ export type RoundBody = {
     hypotheses: Array<Hypothesis>;
     id: string;
     mode: string;
+    /**
+     * 0 for an early review that Sayso has not posted
+     */
     number: number;
     /**
      * What Sayso posts, rendered as Markdown; shadow mode posts nothing
@@ -1631,6 +1740,61 @@ export type GetDiagnosticsResponses = {
 };
 
 export type GetDiagnosticsResponse = GetDiagnosticsResponses[keyof GetDiagnosticsResponses];
+
+export type ListEarlyReviewsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * owner/name
+         */
+        repository?: string;
+    };
+    url: '/api/v1/early-reviews';
+};
+
+export type ListEarlyReviewsErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListEarlyReviewsError = ListEarlyReviewsErrors[keyof ListEarlyReviewsErrors];
+
+export type ListEarlyReviewsResponses = {
+    /**
+     * OK
+     */
+    200: Array<EarlyItem>;
+};
+
+export type ListEarlyReviewsResponse = ListEarlyReviewsResponses[keyof ListEarlyReviewsResponses];
+
+export type CancelEarlyReviewData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/early-reviews/{id}/cancel';
+};
+
+export type CancelEarlyReviewErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type CancelEarlyReviewError = CancelEarlyReviewErrors[keyof CancelEarlyReviewErrors];
+
+export type CancelEarlyReviewResponses = {
+    /**
+     * Accepted
+     */
+    202: unknown;
+};
 
 export type ListExtensionsData = {
     body?: never;
@@ -3164,6 +3328,61 @@ export type GetServiceConnectionResponses = {
 };
 
 export type GetServiceConnectionResponse = GetServiceConnectionResponses[keyof GetServiceConnectionResponses];
+
+export type CreateEarlyReviewData = {
+    body: EarlyRequest;
+    headers: {
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/service/early-reviews';
+};
+
+export type CreateEarlyReviewErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type CreateEarlyReviewError = CreateEarlyReviewErrors[keyof CreateEarlyReviewErrors];
+
+export type CreateEarlyReviewResponses = {
+    /**
+     * Accepted
+     */
+    202: EarlyCreated;
+};
+
+export type CreateEarlyReviewResponse = CreateEarlyReviewResponses[keyof CreateEarlyReviewResponses];
+
+export type GetEarlyReviewData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/service/early-reviews/{id}';
+};
+
+export type GetEarlyReviewErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type GetEarlyReviewError = GetEarlyReviewErrors[keyof GetEarlyReviewErrors];
+
+export type GetEarlyReviewResponses = {
+    /**
+     * OK
+     */
+    200: EarlyResult;
+};
+
+export type GetEarlyReviewResponse = GetEarlyReviewResponses[keyof GetEarlyReviewResponses];
 
 export type GetServiceHeadResultData = {
     body?: never;

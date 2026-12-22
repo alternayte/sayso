@@ -73,6 +73,17 @@ export class RunnerClient {
     );
   }
 
+  /** patch reads a patch of the early review of the run, or null. */
+  async patch(name: "head" | "previous"): Promise<Buffer | null> {
+    try {
+      const res = await this.call("GET", `/patches/${name}`);
+      return Buffer.from(await res.arrayBuffer());
+    } catch (e) {
+      if (e instanceof RunnerError && e.status === 404) return null;
+      throw e;
+    }
+  }
+
   async heartbeat(): Promise<HeartbeatBody> {
     return (await (
       await this.call("POST", "/heartbeat")

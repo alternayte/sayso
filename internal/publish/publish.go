@@ -124,7 +124,7 @@ func (p *Publisher) load(ctx context.Context, roundID uuid.UUID) (*round, error)
 	r := &round{ID: roundID}
 	var verdict *string
 	var assessment, outcome, config, skill, unchallenged, commits []byte
-	err := p.Pool.QueryRow(ctx, `SELECT ro.review_id, rv.repository_id, rv.pr_number, rp.full_name, rp.mode, rp.installation_id, ro.head_sha, ro.status,
+	err := p.Pool.QueryRow(ctx, `SELECT ro.review_id, rv.repository_id, coalesce(rv.pr_number, 0), rp.full_name, rp.mode, rp.installation_id, ro.head_sha, ro.status,
 			ro.failure_reason, ro.verdict, rv.state = 'paused',
 			ro.assessment, ro.ledger_outcome, ro.config_snapshot, ro.skill_ref, ro.check_run_id, rv.summary_comment_id, ro.unchallenged, ro.tool_limit_stages, ro.commits
 		FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id JOIN repositories rp ON rp.id = rv.repository_id WHERE ro.id = $1`, roundID).
@@ -134,6 +134,11 @@ func (p *Publisher) load(ctx context.Context, roundID uuid.UUID) (*round, error)
 		return nil, err
 	}
 	r.Commits = commitsOf(commits)
+	// A round of an early review that Sayso has not posted has no pull
+	// request: it writes nothing to GitHub (issue #40).
+	if r.Number == 0 {
+		r.Mode = "shadow"
+	}
 	if verdict != nil {
 		r.Verdict = *verdict
 	}

@@ -309,7 +309,7 @@ export async function run(): Promise<number> {
     );
     const work = workDir();
     mkdirSync(work, { recursive: true });
-    const ws = await prepare(spec, work);
+    const ws = await prepare(spec, work, (name) => api.patch(name));
     const outcome = await stages(spec, ws, token, events, abort.signal);
     clearTimeout(deadline);
     await uploadArtifacts(api, ws.head, work);

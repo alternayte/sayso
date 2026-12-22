@@ -293,6 +293,19 @@ func PRReview(ctx workflow.Context, st State) error {
 		f := workflow.ExecuteChildWorkflow(cctx, RoundWorkflowType, RoundInput{RoundID: id, RepositoryID: st.RepositoryID})
 		current = &running{id: id, future: f, cancel: cancel}
 	}
+	// postEarlyRound publishes a finished early review as the round of the
+	// new head, with no debounce and no agent run (issue #40). It replaces
+	// the round of an older head as a new round does.
+	postEarlyRound := func(id uuid.UUID) {
+		st.Waiting = nil
+		stopTimer()
+		if current != nil {
+			cancelCurrent("Cancelled for a newer commit")
+		}
+		if err := workflow.ExecuteActivity(sctx, act.Publish, id).Get(sctx, nil); err != nil {
+			log.Error("publish early review failed", "error", err)
+		}
+	}
 	startRound := func(s signals.Signal) {
 		// A reply or fix run finishes first; the round starts after it.
 		if currentWork != nil {
@@ -310,8 +323,15 @@ func PRReview(ctx workflow.Context, st State) error {
 			state = "paused"
 		}
 		_ = workflow.ExecuteActivity(sctx, act.SetReviewState, st.ReviewID, state).Get(sctx, nil)
+		if d.Claimed && current != nil {
+			cancelCurrent("Cancelled for a newer commit")
+		}
 		if d.RoundID == nil {
 			log.Info("no round", "reason", d.Reason)
+			return
+		}
+		if d.Posted {
+			postEarlyRound(*d.RoundID)
 			return
 		}
 		launchChild(*d.RoundID)
@@ -371,12 +391,22 @@ func PRReview(ctx workflow.Context, st State) error {
 			state = "paused"
 		}
 		_ = workflow.ExecuteActivity(sctx, act.SetReviewState, st.ReviewID, state).Get(sctx, nil)
+		if d.Claimed {
+			finishWaiting("cancelled", "Cancelled for a newer commit")
+			if current != nil {
+				cancelCurrent("Cancelled for a newer commit")
+			}
+		}
 		if d.RoundID == nil {
 			log.Info("no round", "reason", d.Reason)
 			return
 		}
 		if st.Waiting != nil {
 			_ = workflow.ExecuteActivity(sctx, act.Supersede, *st.Waiting, *d.RoundID).Get(sctx, nil)
+		}
+		if d.Posted {
+			postEarlyRound(*d.RoundID)
+			return
 		}
 		st.Waiting = d.RoundID
 		if delay > 0 {

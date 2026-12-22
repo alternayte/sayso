@@ -259,8 +259,15 @@ func (in *Ingest) dispatch(ctx context.Context, h Headers, body []byte, start ti
 		ev.number = pr.Number
 		switch p.Action {
 		case "opened", "reopened", "ready_for_review":
-			if pr.Draft || strings.EqualFold(pr.User.Login, bot) {
+			if strings.EqualFold(pr.User.Login, bot) {
 				return nil
+			}
+			// A draft gets the result of an early review of the same content,
+			// and nothing else (issue #40).
+			if pr.Draft {
+				if waits, err := EarlyReviewsWait(ctx, in.Pool, repo.ID); err != nil || !waits {
+					return err
+				}
 			}
 			trigger := signals.TriggerOpened
 			if p.Action == "ready_for_review" {
@@ -268,8 +275,13 @@ func (in *Ingest) dispatch(ctx context.Context, h Headers, body []byte, start ti
 			}
 			return ev.signal(signals.SignalHeadUpdated, signals.Signal{Trigger: trigger, HeadSHA: pr.Head.SHA})
 		case "synchronize":
-			if pr.Draft || strings.EqualFold(pr.User.Login, bot) {
+			if strings.EqualFold(pr.User.Login, bot) {
 				return nil
+			}
+			if pr.Draft {
+				if waits, err := EarlyReviewsWait(ctx, in.Pool, repo.ID); err != nil || !waits {
+					return err
+				}
 			}
 			forced, err := ev.forced(p.Before, p.After)
 			if err != nil {
@@ -362,6 +374,17 @@ func (e *event) signal(name string, s signals.Signal) error {
 			e.in.Signaled.Observe(time.Since(e.start).Seconds())
 		}
 	})
+}
+
+// EarlyReviewsWait reports whether the repository has a recent early review
+// that Sayso has not posted yet. Only then can a draft pull request get a
+// result. An attempt that nobody pushed stops counting after 14 days, so
+// drafts do not start workflows for ever.
+func EarlyReviewsWait(ctx context.Context, pool *pgxpool.Pool, repoID uuid.UUID) (bool, error) {
+	var waits bool
+	err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM early_reviews e JOIN rounds ro ON ro.id = e.round_id WHERE e.repository_id = $1 AND e.posted_at IS NULL
+		AND e.created_at > now() - interval '14 days' AND ro.status IN ('queued', 'running', 'publishing', 'done'))`, repoID).Scan(&waits)
+	return waits, err
 }
 
 // SignalReview sends one signal to the PRReview workflow of a pull request

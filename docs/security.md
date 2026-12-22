@@ -132,4 +132,5 @@ Sayso creates three proxy-mode feeds for public registries: `npmjs` (registry.np
 - Commands act only after a check of the repository permission of the commenter.
 - The Temporal UI has no published port and no Ingress. Only admins reach it, through the API, and it cannot change workflows.
 - The audit log is append-only through the application. Admins read it on the Audit page.
+- The patch, the title and the run URL of an early review come from outside. The agent reads the title as data, and the UI links only an `http` or `https` run URL. The run applies the patch with `git apply` and checks the tree before any repository command runs.
 - A service key is not a user and has no role. It can call only the operations in [docs/service-api.md](service-api.md). Every other operation refuses it with 403. Sayso stores only the SHA-256 of a key.

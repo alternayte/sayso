@@ -24,6 +24,7 @@ const (
 type RetentionResult struct {
 	Payloads  int64 `json:"payloads"`
 	Artifacts int64 `json:"artifacts"`
+	Patches   int64 `json:"patches"`
 	IndexRows int64 `json:"index_rows"`
 }
 
@@ -126,6 +127,48 @@ func (r *Retention) Run(ctx context.Context) (RetentionResult, error) {
 					return res, err
 				}
 				res.Artifacts++
+			}
+			beat()
+		}
+	}
+	// The patches of early reviews are run data with the retention of their
+	// store (issue #40).
+	for _, st := range stores {
+		s, err := r.Registry.ByID(ctx, st.ID)
+		if err != nil {
+			return res, err
+		}
+		cutoff := r.now().AddDate(0, 0, -int(st.RetentionDays))
+		for {
+			rows, err := pool.Query(ctx, `SELECT id, patch_key FROM early_reviews WHERE patch_store_id = $1 AND patch_key IS NOT NULL AND created_at < $2 LIMIT 500`, st.ID, cutoff)
+			if err != nil {
+				return res, err
+			}
+			type patch struct {
+				id  uuid.UUID
+				key string
+			}
+			var batch []patch
+			for rows.Next() {
+				var p patch
+				if err := rows.Scan(&p.id, &p.key); err != nil {
+					rows.Close()
+					return res, err
+				}
+				batch = append(batch, p)
+			}
+			rows.Close()
+			if len(batch) == 0 {
+				break
+			}
+			for _, p := range batch {
+				if err := s.Delete(ctx, p.key); err != nil && !errors.Is(err, ErrNotFound) {
+					return res, err
+				}
+				if _, err := pool.Exec(ctx, `UPDATE early_reviews SET patch_key = NULL, patch_store_id = NULL WHERE id = $1`, p.id); err != nil {
+					return res, err
+				}
+				res.Patches++
 			}
 			beat()
 		}

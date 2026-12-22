@@ -1133,6 +1133,9 @@
           "base_sha": {
             "type": "string"
           },
+          "early_review": {
+            "$ref": "#/components/schemas/SpecEarlyReview"
+          },
           "execution": {
             "description": "False: no stage may run a command or write a file (SI-21).",
             "type": "boolean"
@@ -1246,6 +1249,22 @@
           "limits",
           "prompts",
           "execution"
+        ],
+        "type": "object"
+      },
+      "SpecEarlyReview": {
+        "additionalProperties": false,
+        "properties": {
+          "previous": {
+            "type": "boolean"
+          },
+          "tree_sha": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tree_sha",
+          "previous"
         ],
         "type": "object"
       },
