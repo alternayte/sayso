@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   createServiceKeyMutation,
+  listRepositoriesOptions,
   listServiceKeysOptions,
   listServiceKeysQueryKey,
   revokeServiceKeyMutation,
@@ -14,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { t } from "@/lib/copy";
 import { requireRole } from "@/lib/guard";
@@ -25,12 +27,15 @@ function ServiceKeys() {
   const list = useQuery(listServiceKeysOptions());
   const refresh = () => qc.invalidateQueries({ queryKey: listServiceKeysQueryKey() });
   const [name, setName] = useState("");
+  const [repos, setRepos] = useState<string[]>([]);
+  const known = useQuery(listRepositoriesOptions());
   const [created, setCreated] = useState<NewServiceKeyBody | null>(null);
   const create = useMutation({
     ...createServiceKeyMutation(),
     onSuccess: async (k) => {
       setCreated(k);
       setName("");
+      setRepos([]);
       await refresh();
     },
   });
@@ -46,7 +51,7 @@ function ServiceKeys() {
             className="flex flex-wrap items-end gap-2 p-4"
             onSubmit={(e) => {
               e.preventDefault();
-              create.mutate({ body: { name } });
+              create.mutate({ body: { name, repositories: repos } });
             }}
           >
             <label className="min-w-[180px] flex-1">
@@ -58,7 +63,24 @@ function ServiceKeys() {
                 placeholder={t("servicekeys.name.placeholder")}
               />
             </label>
-            <Button type="submit" mutation={create} disabled={name.trim() === ""}>
+            <fieldset className="grid w-full gap-1.5">
+              <legend className="t-label">{t("servicekeys.repositories")}</legend>
+              <p className="t-hint">{t("servicekeys.repositories.hint")}</p>
+              <ErrorAlert error={known.error} onRetry={() => known.refetch()} />
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                {(known.data ?? []).map((r) => (
+                  <label key={r.id} className="t-value flex items-center gap-2">
+                    <Switch
+                      checked={repos.includes(r.full_name)}
+                      onCheckedChange={(on) => setRepos(on ? [...repos, r.full_name] : repos.filter((x) => x !== r.full_name))}
+                    />
+                    {r.full_name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {/* An empty list covers every repository: wait for the list, so a load error never gives a wider key. */}
+            <Button type="submit" mutation={create} disabled={name.trim() === "" || !known.isSuccess}>
               {t("servicekeys.create")}
             </Button>
           </form>
@@ -96,6 +118,7 @@ function ServiceKeys() {
                 <TableRow>
                   <TableHead>{t("servicekeys.name")}</TableHead>
                   <TableHead>{t("servicekeys.prefix")}</TableHead>
+                  <TableHead>{t("servicekeys.repositories")}</TableHead>
                   <TableHead>{t("servicekeys.created")}</TableHead>
                   <TableHead>{t("servicekeys.last_used")}</TableHead>
                   <TableHead>{t("servicekeys.state")}</TableHead>
@@ -121,6 +144,7 @@ function KeyRow({ k, onChange }: { k: ServiceKeyBody; onChange: () => void }) {
     <TableRow>
       <TableCell className="t-value text-ink">{k.name}</TableCell>
       <TableCell className="t-value">{k.prefix}…</TableCell>
+      <TableCell className="t-value">{k.repositories.length ? k.repositories.join(", ") : t("servicekeys.all")}</TableCell>
       <TableCell className="t-hint">
         {new Date(k.created_at).toLocaleString()} · {k.created_by}
       </TableCell>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,13 @@ const ServiceKeyPrefix = "sayso_sk_"
 type ServiceKey struct {
 	ID   uuid.UUID
 	Name string
+	// RepositoryIDs limits the key; empty covers every repository.
+	RepositoryIDs []uuid.UUID
+}
+
+// Allows reports whether the key covers the repository.
+func (k *ServiceKey) Allows(repoID uuid.UUID) bool {
+	return len(k.RepositoryIDs) == 0 || slices.Contains(k.RepositoryIDs, repoID)
 }
 
 func (k *ServiceKey) Actor() audit.Actor {
@@ -76,8 +84,8 @@ func bearerServiceKey(r *http.Request) string {
 func (s *Service) serviceKey(ctx context.Context, tok string) (*ServiceKey, error) {
 	k := &ServiceKey{}
 	var last *time.Time
-	err := s.pool.QueryRow(ctx, `SELECT id, name, last_used_at FROM service_keys WHERE key_hash = $1 AND revoked_at IS NULL`, hashToken(tok)).
-		Scan(&k.ID, &k.Name, &last)
+	err := s.pool.QueryRow(ctx, `SELECT id, name, repository_ids, last_used_at FROM service_keys WHERE key_hash = $1 AND revoked_at IS NULL`, hashToken(tok)).
+		Scan(&k.ID, &k.Name, &k.RepositoryIDs, &last)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -95,14 +103,15 @@ func (s *Service) serviceKey(ctx context.Context, tok string) (*ServiceKey, erro
 }
 
 type ServiceKeyBody struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Prefix     string     `json:"prefix" doc:"The first characters of the key, to recognise it"`
-	CreatedBy  string     `json:"created_by"`
-	CreatedAt  time.Time  `json:"created_at"`
-	LastUsedAt *time.Time `json:"last_used_at"`
-	RevokedAt  *time.Time `json:"revoked_at"`
-	RevokedBy  string     `json:"revoked_by"`
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	Prefix       string     `json:"prefix" doc:"The first characters of the key, to recognise it"`
+	Repositories []string   `json:"repositories" doc:"The repositories that the key covers; empty for every repository"`
+	CreatedBy    string     `json:"created_by"`
+	CreatedAt    time.Time  `json:"created_at"`
+	LastUsedAt   *time.Time `json:"last_used_at"`
+	RevokedAt    *time.Time `json:"revoked_at"`
+	RevokedBy    string     `json:"revoked_by"`
 }
 
 type NewServiceKeyBody struct {
@@ -110,11 +119,12 @@ type NewServiceKeyBody struct {
 	Key string `json:"key" doc:"The key. Sayso shows it once and stores only its SHA-256."`
 }
 
-const serviceKeyCols = `id::text, name, prefix, created_by, created_at, last_used_at, revoked_at, coalesce(revoked_by, '')`
+const serviceKeyCols = `id::text, name, prefix, ARRAY(SELECT full_name FROM repositories WHERE id = ANY(service_keys.repository_ids) ORDER BY full_name),
+	created_by, created_at, last_used_at, revoked_at, coalesce(revoked_by, '')`
 
 func scanServiceKey(row pgx.Row) (ServiceKeyBody, error) {
 	var b ServiceKeyBody
-	err := row.Scan(&b.ID, &b.Name, &b.Prefix, &b.CreatedBy, &b.CreatedAt, &b.LastUsedAt, &b.RevokedAt, &b.RevokedBy)
+	err := row.Scan(&b.ID, &b.Name, &b.Prefix, &b.Repositories, &b.CreatedBy, &b.CreatedAt, &b.LastUsedAt, &b.RevokedAt, &b.RevokedBy)
 	return b, err
 }
 
@@ -145,7 +155,8 @@ func (s *Service) registerServiceKeys(api huma.API) {
 		DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, in *struct {
 		Body struct {
-			Name string `json:"name" minLength:"1" maxLength:"100" doc:"Who uses the key, for example the name of the program"`
+			Name         string   `json:"name" minLength:"1" maxLength:"100" doc:"Who uses the key, for example the name of the program"`
+			Repositories []string `json:"repositories,omitempty" maxItems:"500" doc:"owner/name of each repository that the key covers; empty or absent for every repository"`
 		}
 	}) (*struct{ Body NewServiceKeyBody }, error) {
 		name := strings.TrimSpace(in.Body.Name)
@@ -167,15 +178,41 @@ func (s *Service) registerServiceKeys(api huma.API) {
 			if taken {
 				return huma.Error409Conflict("an active key has this name")
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO service_keys (id, name, key_hash, prefix, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6)`,
-				id, name, hashToken(key), key[:len(ServiceKeyPrefix)+4], actor.Login, s.Now()); err != nil {
+			// One query checks the whole list: each name must be a
+			// repository that Sayso serves now.
+			names := make([]string, 0, len(in.Body.Repositories))
+			for _, r := range in.Body.Repositories {
+				names = append(names, strings.ToLower(strings.TrimSpace(r)))
+			}
+			rows, err := tx.Query(ctx, `SELECT n, r.id FROM (SELECT DISTINCT unnest($1::text[]) AS n) x
+				LEFT JOIN repositories r ON lower(r.full_name) = x.n AND r.removed_at IS NULL ORDER BY n`, names)
+			if err != nil {
+				return err
+			}
+			type known struct {
+				Name string
+				ID   *uuid.UUID
+			}
+			found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[known])
+			if err != nil {
+				return err
+			}
+			repos := []uuid.UUID{}
+			for _, k := range found {
+				if k.ID == nil {
+					return huma.Error422UnprocessableEntity("Sayso does not know the repository " + k.Name)
+				}
+				repos = append(repos, *k.ID)
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO service_keys (id, name, key_hash, prefix, repository_ids, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+				id, name, hashToken(key), key[:len(ServiceKeyPrefix)+4], repos, actor.Login, s.Now()); err != nil {
 				var pgErr *pgconn.PgError
 				if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "service_keys_active_name" {
 					return huma.Error409Conflict("an active key has this name")
 				}
 				return err
 			}
-			return audit.Write(ctx, tx, actor, "service_key.create", name, map[string]any{"id": id.String()})
+			return audit.Write(ctx, tx, actor, "service_key.create", name, map[string]any{"id": id.String(), "repositories": names})
 		})
 		if err != nil {
 			return nil, err

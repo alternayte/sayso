@@ -626,6 +626,14 @@
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
+          },
+          "repositories": {
+            "description": "owner/name of each repository that the key covers; empty or absent for every repository",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "type": "array"
           }
         },
         "required": [
@@ -1939,6 +1947,13 @@
             "description": "The first characters of the key, to recognise it",
             "type": "string"
           },
+          "repositories": {
+            "description": "The repositories that the key covers; empty for every repository",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "revoked_at": {
             "format": "date-time",
             "type": [
@@ -1955,6 +1970,7 @@
           "id",
           "name",
           "prefix",
+          "repositories",
           "created_by",
           "created_at",
           "last_used_at",
@@ -3324,6 +3340,13 @@
             "description": "The first characters of the key, to recognise it",
             "type": "string"
           },
+          "repositories": {
+            "description": "The repositories that the key covers; empty for every repository",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "revoked_at": {
             "format": "date-time",
             "type": [
@@ -3339,6 +3362,7 @@
           "id",
           "name",
           "prefix",
+          "repositories",
           "created_by",
           "created_at",
           "last_used_at",

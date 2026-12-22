@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/alternayte/sayso/internal/auth"
 	"github.com/alternayte/sayso/internal/findings"
 	"github.com/alternayte/sayso/internal/runner"
 )
@@ -163,13 +164,30 @@ func (a *ServiceAPI) roundResult(ctx context.Context, roundID uuid.UUID, mode st
 	return out, err
 }
 
+// repositoryMode returns the mode of a repository that the caller may read.
+// Every service operation on a repository goes through it: a service key
+// limited to other repositories gets 403.
 func (a *ServiceAPI) repositoryMode(ctx context.Context, full string) (string, error) {
-	var mode string
-	err := a.Pool.QueryRow(ctx, `SELECT mode FROM repositories WHERE lower(full_name) = lower($1) AND removed_at IS NULL`, full).Scan(&mode)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", huma.Error404NotFound("Sayso does not know the repository " + full + ": install the GitHub App on it")
-	}
+	_, mode, err := a.repository(ctx, full)
 	return mode, err
+}
+
+// repository finds a repository that Sayso serves and that the caller may
+// read, with its ID and mode.
+func (a *ServiceAPI) repository(ctx context.Context, full string) (uuid.UUID, string, error) {
+	var id uuid.UUID
+	var mode string
+	err := a.Pool.QueryRow(ctx, `SELECT id, mode FROM repositories WHERE lower(full_name) = lower($1) AND removed_at IS NULL`, full).Scan(&id, &mode)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return id, "", huma.Error404NotFound("Sayso does not know the repository " + full + ": install the GitHub App on it")
+	}
+	if err != nil {
+		return id, "", err
+	}
+	if k := auth.ServiceKeyFrom(ctx); k != nil && !k.Allows(id) {
+		return id, "", huma.Error403Forbidden("this service key does not cover " + full)
+	}
+	return id, mode, nil
 }
 
 // Register adds the service operations. service is the metadata that

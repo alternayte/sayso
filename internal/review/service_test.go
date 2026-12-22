@@ -83,6 +83,28 @@ func TestServiceKeyConnectionAndRevoke(t *testing.T) {
 		}
 	}
 	admin, _ := e.SignIn(t, "octo-admin")
+	// A key limited to acme/web gets 403 on acme/payments.
+	var limited struct {
+		Key          string   `json:"key"`
+		Repositories []string `json:"repositories"`
+	}
+	if code := apptest.JSON(t, admin, http.MethodPost, e.Base+"/api/v1/service-keys", map[string]any{"name": "web-only", "repositories": []string{"ACME/web"}}, &limited); code != http.StatusCreated ||
+		len(limited.Repositories) != 1 || limited.Repositories[0] != "acme/web" {
+		t.Fatalf("create limited key: %d %+v", code, limited.Repositories)
+	}
+	web := &http.Client{Transport: keyClient{limited.Key}}
+	if code := apptest.JSON(t, web, http.MethodGet, e.Base+"/api/v1/service/connection?repository=acme/web", nil, nil); code != http.StatusOK {
+		t.Fatalf("limited key on its repository: %d", code)
+	}
+	if code := apptest.JSON(t, web, http.MethodGet, e.Base+"/api/v1/service/connection?repository=acme/payments", nil, nil); code != http.StatusForbidden {
+		t.Fatalf("limited key on another repository: %d", code)
+	}
+	if code := apptest.JSON(t, web, http.MethodGet, e.Base+"/api/v1/service/reviews/acme/payments/1/heads/0123456789012345678901234567890123456789", nil, nil); code != http.StatusForbidden {
+		t.Fatalf("limited key on another head result: %d", code)
+	}
+	if code := apptest.JSON(t, admin, http.MethodPost, e.Base+"/api/v1/service-keys", map[string]any{"name": "unknown", "repositories": []string{"acme/nope"}}, nil); code != http.StatusUnprocessableEntity {
+		t.Fatalf("key for an unknown repository: %d", code)
+	}
 	if code := apptest.JSON(t, admin, http.MethodPost, e.Base+"/api/v1/service-keys/"+id+"/revoke", nil, nil); code != http.StatusOK {
 		t.Fatalf("revoke: %d", code)
 	}
@@ -135,12 +157,9 @@ func TestServiceHeadResult(t *testing.T) {
 		if pr.Number != n {
 			t.Fatalf("pull request %d, want %d", pr.Number, n)
 		}
-		waitFor(t, 60*time.Second, "the round of #"+strconv.Itoa(n), func() bool {
-			return e.rounds(t, "acme/payments", n, "done")+e.rounds(t, "acme/payments", n, "failed") == 1
+		waitFor(t, 60*time.Second, "the neutral check of #"+strconv.Itoa(n), func() bool {
+			return e.rounds(t, "acme/payments", n, "done")+e.rounds(t, "acme/payments", n, "failed") == 1 && e.check(e.head(n)).Conclusion == "neutral"
 		})
-		if c := e.check(e.head(n)); c.Conclusion != "neutral" {
-			t.Fatalf("#%d check: %+v", n, c)
-		}
 	}
 	r1, r2, r3 := e.headResult(t, c, 1, e.head(1)), e.headResult(t, c, 2, e.head(2)), e.headResult(t, c, 3, e.head(3))
 	if r1.Mode != "comment" || r1.Status != "done" || r1.Verdict != "blocking" || len(r1.Findings) != 1 || !r1.Findings[0].Blocking ||
