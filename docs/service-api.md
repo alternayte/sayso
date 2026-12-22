@@ -6,11 +6,11 @@ A program, for example a coding agent that opens pull requests, reads Sayso resu
 
 An admin manages keys on **Settings > Service keys**.
 
-1. Enter a name for the program and select **Create key**.
+1. Enter a name for the program. Select the repositories that the key covers, or select none to cover every repository. Then select **Create key**.
 2. Copy the key. Sayso shows it only once. Sayso stores only its SHA-256.
 3. To stop a key, select **Revoke**. The next request with the key gets 401.
 
-A key is valid for each repository of the install. It has no expiry date. The audit log records who created and who revoked each key.
+A key without a repository list covers each repository of the install. A key with a list gets 403 for every other repository. A key has no expiry date. The audit log records who created and who revoked each key.
 
 Send the key in the `Authorization` header to the API at `SAYSO_BASE_URL`. The relay does not carry these calls.
 

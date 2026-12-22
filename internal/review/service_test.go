@@ -83,6 +83,28 @@ func TestServiceKeyConnectionAndRevoke(t *testing.T) {
 		}
 	}
 	admin, _ := e.SignIn(t, "octo-admin")
+	// A key limited to acme/web gets 403 on acme/payments.
+	var limited struct {
+		Key          string   `json:"key"`
+		Repositories []string `json:"repositories"`
+	}
+	if code := apptest.JSON(t, admin, http.MethodPost, e.Base+"/api/v1/service-keys", map[string]any{"name": "web-only", "repositories": []string{"ACME/web"}}, &limited); code != http.StatusCreated ||
+		len(limited.Repositories) != 1 || limited.Repositories[0] != "acme/web" {
+		t.Fatalf("create limited key: %d %+v", code, limited.Repositories)
+	}
+	web := &http.Client{Transport: keyClient{limited.Key}}
+	if code := apptest.JSON(t, web, http.MethodGet, e.Base+"/api/v1/service/connection?repository=acme/web", nil, nil); code != http.StatusOK {
+		t.Fatalf("limited key on its repository: %d", code)
+	}
+	if code := apptest.JSON(t, web, http.MethodGet, e.Base+"/api/v1/service/connection?repository=acme/payments", nil, nil); code != http.StatusForbidden {
+		t.Fatalf("limited key on another repository: %d", code)
+	}
+	if code := apptest.JSON(t, web, http.MethodGet, e.Base+"/api/v1/service/reviews/acme/payments/1/heads/0123456789012345678901234567890123456789", nil, nil); code != http.StatusForbidden {
+		t.Fatalf("limited key on another head result: %d", code)
+	}
+	if code := apptest.JSON(t, admin, http.MethodPost, e.Base+"/api/v1/service-keys", map[string]any{"name": "unknown", "repositories": []string{"acme/nope"}}, nil); code != http.StatusUnprocessableEntity {
+		t.Fatalf("key for an unknown repository: %d", code)
+	}
 	if code := apptest.JSON(t, admin, http.MethodPost, e.Base+"/api/v1/service-keys/"+id+"/revoke", nil, nil); code != http.StatusOK {
 		t.Fatalf("revoke: %d", code)
 	}

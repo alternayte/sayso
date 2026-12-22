@@ -651,5 +651,8 @@
   "servicekeys.active": "Active",
   "servicekeys.revoked": "Revoked",
   "servicekeys.revoke": "Revoke",
-  "audit.servicekey": "{name} (service key)"
+  "audit.servicekey": "{name} (service key)",
+  "servicekeys.repositories": "Repositories",
+  "servicekeys.repositories.hint": "Select the repositories that the key covers. Select none to cover every repository.",
+  "servicekeys.all": "All"
 }

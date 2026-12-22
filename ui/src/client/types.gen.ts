@@ -171,6 +171,10 @@ export type CreateServiceKeyRequest = {
      * Who uses the key, for example the name of the program
      */
     name: string;
+    /**
+     * owner/name of each repository that the key covers; empty or absent for every repository
+     */
+    repositories?: Array<string>;
 };
 
 export type CreateSetupSessionRequest = {
@@ -583,6 +587,10 @@ export type NewServiceKeyBody = {
      * The first characters of the key, to recognise it
      */
     prefix: string;
+    /**
+     * The repositories that the key covers; empty for every repository
+     */
+    repositories: Array<string>;
     revoked_at: string | null;
     revoked_by: string;
 };
@@ -976,6 +984,10 @@ export type ServiceKeyBody = {
      * The first characters of the key, to recognise it
      */
     prefix: string;
+    /**
+     * The repositories that the key covers; empty for every repository
+     */
+    repositories: Array<string>;
     revoked_at: string | null;
     revoked_by: string;
 };
