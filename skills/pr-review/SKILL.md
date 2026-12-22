@@ -10,7 +10,7 @@ Use this skill for every review.
 ## Read the change in context
 
 1. Read the full diff. Then read each changed function in full.
-2. Find the callers and the consumers of each changed function, type and endpoint. Read them.
+2. Find the callers and the consumers of each changed function, type and endpoint. For each changed exported symbol, use `callers` and `references` before you use grep, and `implementations` for an interface. Read them.
 3. Read the tests of the changed code. Note what they do not cover.
 
 ## Try to break the change
@@ -24,6 +24,7 @@ Use this skill for every review.
 ## Prove what you report
 
 - A blocker needs evidence that a person can check: a test that fails, a trace through the code, or the call path that breaks.
+- The output of `callers`, `references` and `implementations` supports `call_path` evidence. Name each caller with its path and line. With `engine: syntax`, read each location before you cite it.
 - When you can run code, write a small test under `.sayso-tests/` and run it.
 - Report a style issue as a nit. Do not report what a linter or formatter already checks.
 

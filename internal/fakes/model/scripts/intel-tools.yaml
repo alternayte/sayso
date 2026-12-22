@@ -1,0 +1,53 @@
+marker: '[script:intel-tools]'
+stages:
+  plan:
+  - tools:
+    - name: record_hypothesis
+      args:
+        title: The change note is wrong
+        files: [CHANGES.md]
+        reason: The note names a feature that does not exist.
+  - text: Plan done.
+  probe+Hypothesis H1:
+  - tools:
+    - name: dismiss_hypothesis
+      args:
+        reason: The note is correct.
+  - text: Probe done.
+  sweep:
+  # The round stays open until the language servers are ready.
+  - tools:
+    - name: bash
+      args:
+        command: sleep 40
+  - tools:
+    - name: record_finding
+      args:
+        severity: minor
+        category: docs
+        title: The change note has no date
+        body: The note does not say when the change shipped.
+        path: CHANGES.md
+        start_line: 1
+        end_line: 1
+        evidence:
+          kind: trace
+          detail: Line 1 has no date.
+  - tools:
+    - name: set_assessment
+      args:
+        tldr: The change adds a note.
+        risk: low
+        risk_reasons:
+        - docs only
+        where_to_look: []
+        impact: []
+  - text: Sweep done.
+  challenge:
+  - tools:
+    - name: challenge_result
+      args:
+        candidate_id: c1
+        outcome: confirmed
+        reason: No date.
+  - text: Challenge done.

@@ -173,8 +173,17 @@ An unknown key, a UI-only key and a value outside the limits are ignored. The ro
 Each repository has a code execution switch on its page. It is on by default.
 
 - **On.** The agent can run commands in the workspace. With `toolchain: auto` and `restore: auto`, the runtime installs tool versions and restores dependencies first. The agent can write tests under `.sayso-tests/` and run them to prove a finding.
-- **Off.** The agent gets only the read-only tools (read, grep, find, ls), the Sayso tools and the MCP tools. No toolchain, restore or setup step runs. A finding cannot use `test` evidence.
+- **Off.** The agent gets only the read-only tools (read, grep, find, ls), the code intelligence tools, the Sayso tools and the MCP tools. No toolchain, restore or setup step runs. No language server starts. A finding cannot use `test` evidence.
 
 `execution: off` in `.sayso.yml` turns execution off. The file cannot turn execution on.
 
 A failed toolchain, restore or setup step never fails the round. The agent then uses `trace` or `call_path` evidence.
+
+### Code intelligence
+
+The plan, probe, sweep and challenge stages have four tools: `definition`, `references`, `callers` and `implementations`. Each tool takes a path, a line and the name on that line. It returns at most 100 locations with the line text and the enclosing function, and the total count.
+
+- **Syntax index.** Each round parses the head checkout with tree-sitter for Go, TypeScript, JavaScript and C#. The index starts before toolchain and restore. It matches by name, so the answer starts with `engine: syntax` and tells the agent to read each location. It runs no process.
+- **Language servers.** With execution on, the round starts one server per detected stack after restore: gopls for `go.mod`, typescript-language-server for a `package-lock.json`, `pnpm-lock.yaml` or `bun.lock`, and csharp-ls for a `.sln`, `.slnx` or `.csproj`. When the server is ready, the tools answer by type, with `engine: lsp`. A tool call never waits for a server.
+
+The index and the servers skip `node_modules`, `vendor`, `bin`, `obj`, `dist`, files over 1 MB and the `ignore` paths. The round page shows the index and each server as an `env` event. A server that stops or fails gives an `env` event, and the tools then answer from the index. A failed index makes the tools fail with "index not available; use grep". The round continues.

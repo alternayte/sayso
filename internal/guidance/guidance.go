@@ -127,6 +127,12 @@ func load(name string) string {
 // that both produce the same text.
 func Assemble(p runner.Prompts, overlayInstructions string, execution bool, stage, skill string) Assembled {
 	contract := load("contract.md") + "\n\n" + load(stage+".md")
+	// The stages of a round review and the challenge stage have the code
+	// intelligence tools.
+	switch stage {
+	case "plan", "probe", "sweep", "challenge":
+		contract += "\n\n" + load("code-intel.md")
+	}
 	// Probes and the sweep can prove a finding with a test; the other stages
 	// only hear that execution is off.
 	reviewing := stage == "probe" || stage == "sweep"

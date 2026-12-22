@@ -1,0 +1,19 @@
+marker: '[script:intel-syntax]'
+stages:
+  sweep:
+  - tools:
+    - name: callers
+      args:
+        path: src/price.js
+        line: 2
+        symbol: formatPrice
+  - tools:
+    - name: set_assessment
+      args:
+        tldr: formatPrice changes its output.
+        risk: low
+        risk_reasons:
+        - display only
+        where_to_look: []
+        impact: []
+  - text: Sweep done.

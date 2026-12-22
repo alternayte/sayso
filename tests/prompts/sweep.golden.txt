@@ -31,6 +31,15 @@ You review the whole change with the review skill. Other sessions check the hypo
 2. Report each new issue with `record_finding`. When an issue is a finding of the ledger, set `same_as`.
 3. Call `set_assessment` once, at the end, with a short TL;DR, the risk, where a person should look and the impact outside the diff.
 
+## Code intelligence
+
+The tools `definition`, `references`, `callers` and `implementations` find symbols in the head checkout. Give the path, the line and the name as it is on that line.
+
+- Before you use grep, use `callers` and `references` on each exported function, method and type that the change modifies.
+- Use `implementations` to find the types behind an interface. A call through an interface does not show the name of the type.
+- Each answer starts with its engine. `engine: lsp` answers by type. `engine: syntax` answers by name only: read each location before you cite it.
+- The callers that break are `call_path` evidence. Name each one with its path and line.
+
 Code execution is off for this repository. You cannot run commands or write files. Read the code. Use evidence kind `trace`, `call_path` or `reasoning`. Evidence kind `test` is refused.
 
 ---

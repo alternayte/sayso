@@ -16,8 +16,15 @@ import { EventStream, RunnerClient } from "./api.js";
 import { testFiles } from "./paths.js";
 import { loadExtensions } from "./extensions.js";
 import { configureFeeds } from "./feeds.js";
+import { CodeIntel, intelExtension, intelTools, startIndex } from "./intel.js";
+import { serverEnv } from "./lsp.js";
 import { connectMcp, mcpToolName, mcpTools } from "./mcp.js";
-import { assemble, contractVersion, type Stage } from "./prompts.js";
+import {
+  assemble,
+  contractVersion,
+  intelStage,
+  type Stage,
+} from "./prompts.js";
 import type {
   Complete,
   EnvironmentOk,
@@ -393,6 +400,11 @@ async function stages(
     .filter((l) => l.status === "open")
     .map((l) => l.id);
   const base = headFiles(ws.base);
+  // Code intelligence covers rounds only (code intelligence spec).
+  const intel =
+    spec.kind === "round"
+      ? new CodeIntel(head, (e) => events.emit(e))
+      : undefined;
   interface StageRun {
     stage: Stage;
     /** id names the session in events and its folders; it defaults to the stage. */
@@ -427,6 +439,7 @@ async function stages(
         : undefined;
     if (writes) mkdirSync(writes, { recursive: true });
     const withMcp = stage !== "plan";
+    const withIntel = intel !== undefined && intelStage(stage);
     const res = await runStage({
       stage,
       stageId: id,
@@ -461,6 +474,7 @@ async function stages(
           emit: (e) => events.emit(e),
         }),
         ...(withMcp ? [mcpTools(mcp.tools)] : []),
+        ...(withIntel ? [intelExtension(intel)] : []),
         ...(spec.skael?.hook && resolved.pulled
           ? [
               skaelActivation({
@@ -490,6 +504,7 @@ async function stages(
       toolNames: [
         ...builtinTools(spec.execution, stage),
         ...saysoToolNames[stage],
+        ...(withIntel ? intelTools : []),
         ...(withMcp ? mcpNames : []),
       ],
       emit: (e) => events.emit(e),
@@ -538,90 +553,106 @@ async function stages(
   };
 
   try {
-    if (spec.kind === "round") {
+    if (spec.kind === "round" && intel) {
       // The review starts at once. Toolchain, restore and setup run at the
       // same time, and a bash call waits for them (fast review spec).
       let environment: Promise<string | undefined> | undefined;
       const envStop = new AbortController();
       const envSteps: EnvironmentOk[] = [];
-      if (spec.execution) {
-        Object.assign(
-          process.env,
-          await configureFeeds(spec.feeds, token, ws.head, (e) =>
-            events.emit(e),
-          ),
+      try {
+        // The syntax index builds from the checkout before toolchain and
+        // restore; it runs no process (SI-22).
+        const ignore = spec.overlay.ignore ?? [];
+        const idx = startIndex(ws.head, ignore, (e) => events.emit(e));
+        intel.useIndex(idx.ready, idx.stop);
+        if (spec.execution) {
+          const feedEnv = await configureFeeds(
+            spec.feeds,
+            token,
+            ws.head,
+            (e) => events.emit(e),
+          );
+          Object.assign(process.env, feedEnv);
+          environment = prepareEnvironment(
+            ws.head,
+            spec.overlay,
+            spec.limits.setup_timeout_seconds || 600,
+            (e) => events.emit(e),
+            envSteps,
+            envStop.signal,
+          ).then(
+            (prepared) => {
+              Object.assign(process.env, prepared.env);
+              return prepared.note;
+            },
+            (e: unknown) =>
+              `Build environment not available: ${e instanceof Error ? e.message : String(e)}`,
+          );
+          // The language servers start after restore, with the run
+          // environment and no Sayso credentials.
+          void environment.then(() => {
+            if (!envStop.signal.aborted)
+              intel.startServers(
+                ws.head,
+                ignore,
+                serverEnv(process.env, token, Object.keys(feedEnv)),
+              );
+          });
+        }
+        const stat = await diffStat(ws, spec.base_sha, spec.head_sha);
+        const input: RoundInput = {
+          stat: stat.stat,
+          files: stat.files,
+          diff: await fullDiff(ws, spec.base_sha, spec.head_sha),
+          commits: await commitList(ws, spec.base_sha, spec.head_sha),
+          sinceDiff: ws.sinceDiff,
+        };
+        const pool = new SessionPool(spec.limits.max_parallel_sessions || 4);
+        // Submit order is start order: the plan first, then the sweep and the
+        // ledger stage, then the probes when the plan ends.
+        const plan = pool.run(() =>
+          runOne({
+            stage: "plan",
+            prompt: planInput(spec, input),
+            environment,
+            pool,
+          }),
         );
-        environment = prepareEnvironment(
-          ws.head,
-          spec.overlay,
-          spec.limits.setup_timeout_seconds || 600,
-          (e) => events.emit(e),
-          envSteps,
-          envStop.signal,
-        ).then(
-          (prepared) => {
-            Object.assign(process.env, prepared.env);
-            return prepared.note;
-          },
-          (e: unknown) =>
-            `Build environment not available: ${e instanceof Error ? e.message : String(e)}`,
+        const sweep = pool.run(() =>
+          runOne({
+            stage: "sweep",
+            prompt: sweepInput(spec, input, "sweep"),
+            environment,
+            pool,
+          }),
         );
-      }
-      const stat = await diffStat(ws, spec.base_sha, spec.head_sha);
-      const input: RoundInput = {
-        stat: stat.stat,
-        files: stat.files,
-        diff: await fullDiff(ws, spec.base_sha, spec.head_sha),
-        commits: await commitList(ws, spec.base_sha, spec.head_sha),
-        sinceDiff: ws.sinceDiff,
-      };
-      const pool = new SessionPool(spec.limits.max_parallel_sessions || 4);
-      // Submit order is start order: the plan first, then the sweep and the
-      // ledger stage, then the probes when the plan ends.
-      const plan = pool.run(() =>
-        runOne({
-          stage: "plan",
-          prompt: planInput(spec, input),
-          environment,
-          pool,
-        }),
-      );
-      const sweep = pool.run(() =>
-        runOne({
-          stage: "sweep",
-          prompt: sweepInput(spec, input, "sweep"),
-          environment,
-          pool,
-        }),
-      );
-      const ledger = openIds.length
-        ? pool.run(() =>
-            runOne({
-              stage: "ledger",
-              prompt: ledgerInput(spec, input),
-              environment,
-              pool,
-            }),
-          )
-        : Promise.resolve(undefined);
-      const probes = plan.then(async (stop) => {
-        if (stop) return [stop];
-        return Promise.all(
-          collector.hypotheses.map((h) =>
-            pool.run(() =>
+        const ledger = openIds.length
+          ? pool.run(() =>
               runOne({
-                stage: "probe",
-                id: `probe-${h.id}`,
-                prompt: probeInput(spec, input, h, `probe-${h.id}`),
-                hypothesis: h,
+                stage: "ledger",
+                prompt: ledgerInput(spec, input),
                 environment,
                 pool,
               }),
+            )
+          : Promise.resolve(undefined);
+        const probes = plan.then(async (stop) => {
+          if (stop) return [stop];
+          return Promise.all(
+            collector.hypotheses.map((h) =>
+              pool.run(() =>
+                runOne({
+                  stage: "probe",
+                  id: `probe-${h.id}`,
+                  prompt: probeInput(spec, input, h, `probe-${h.id}`),
+                  hypothesis: h,
+                  environment,
+                  pool,
+                }),
+              ),
             ),
-          ),
-        );
-      });
-      try {
+          );
+        });
         const stops = [await sweep, await ledger, ...(await probes)];
         result.hypotheses = collector.hypotheses;
         const stop = stops.find((x) => x !== undefined);
@@ -656,6 +687,7 @@ async function stages(
         // repository outlives the run.
         envStop.abort();
         await environment;
+        intel.stop();
         result.environment = envSteps;
       }
     } else if (spec.kind === "reply") {

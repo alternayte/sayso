@@ -1,6 +1,11 @@
 # SAYSO_BINARY selects the source of the sayso binary: "build" compiles it from the
 # source tree; "prebuilt" takes the release binary from <platform>/sayso in the context.
 ARG SAYSO_BINARY=build
+# The language servers of the code intelligence tools, pinned.
+ARG GOPLS_VERSION=v0.23.0
+ARG TS_LS_VERSION=6.1.0
+ARG TYPESCRIPT_VERSION=5.9.3
+ARG CSHARP_LS_VERSION=0.28.0
 # The sayso-agent image: the worker with the process runner, and the agent runtime for Kubernetes
 # Jobs. Debian slim with Node 22, git, ripgrep and mise, as a non-root user. mise has the current
 # LTS versions of Go, Node and the .NET SDK preinstalled (§8.10).
@@ -30,6 +35,23 @@ COPY ${TARGETPLATFORM}/sayso /out/sayso
 
 FROM ${SAYSO_BINARY} AS bin
 
+FROM golang:1.26.11-bookworm AS gopls
+ARG GOPLS_VERSION
+RUN CGO_ENABLED=0 GOBIN=/out go install "golang.org/x/tools/gopls@${GOPLS_VERSION}"
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0.404 AS csharp-ls
+ARG CSHARP_LS_VERSION
+RUN dotnet tool install csharp-ls --version "${CSHARP_LS_VERSION}" --tool-path /out
+
+# The TypeScript server uses this TypeScript, never the one of a repository.
+FROM node:22.23.5-bookworm-slim AS ts-ls
+ARG TS_LS_VERSION
+ARG TYPESCRIPT_VERSION
+WORKDIR /opt/sayso/lsp
+RUN echo '{"private":true}' > package.json \
+ && npm install --no-audit --no-fund --ignore-scripts --save-exact \
+    "typescript-language-server@${TS_LS_VERSION}" "typescript@${TYPESCRIPT_VERSION}"
+
 FROM node:22.23.5-bookworm-slim AS runtime
 WORKDIR /opt/sayso/agent
 COPY agent/package.json agent/package-lock.json ./
@@ -57,7 +79,9 @@ ENV MISE_DATA_DIR=/opt/mise \
     MISE_PARANOID=0 \
     GOTOOLCHAIN=local \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-    DOTNET_NOLOGO=1
+    DOTNET_NOLOGO=1 \
+    SAYSO_LSP_DIR=/opt/sayso/lsp \
+    SAYSO_LSP_DOTNET_ROOT=/opt/mise/dotnet-root
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git ripgrep libicu72 \
  && rm -rf /var/lib/apt/lists/* \
@@ -77,9 +101,23 @@ RUN mise install "go@${GO_VERSION}" "node@${NODE_LTS}" "dotnet@${DOTNET_SDK}" \
  && rm -rf /home/sayso/.config /home/sayso/.cache
 COPY --from=runtime --chown=0:0 /opt/sayso/agent /opt/sayso/agent
 COPY --from=runtime --chown=0:0 /opt/sayso/extensions /opt/sayso/extensions
+COPY --from=ts-ls --chown=0:0 /opt/sayso/lsp /opt/sayso/lsp
+COPY --from=gopls --chown=0:0 /out/gopls /opt/sayso/lsp/bin/gopls
+COPY --from=csharp-ls --chown=0:0 /out /opt/sayso/lsp/bin
 COPY --from=bin /out/sayso /usr/local/bin/sayso
 # The global mise defaults of the image; a repository's version files change them per run.
 ENV MISE_GLOBAL_CONFIG_FILE=/opt/mise/default-config/config.toml
+# A warm gopls and go build cache of the standard library. The runtime copies
+# it into HOME before gopls starts, so the Go server is ready sooner.
+RUN mkdir -p /tmp/warm /tmp/warm-home && cd /tmp/warm \
+ && printf 'module warm\n\ngo 1.26\n' > go.mod \
+ && printf 'package warm\n\nimport (\n\t_ "context"\n\t_ "encoding/json"\n\t_ "errors"\n\t_ "fmt"\n\t_ "net/http"\n\t_ "os"\n\t_ "strings"\n\t_ "sync"\n\t_ "time"\n)\n' > warm.go \
+ && HOME=/tmp/warm-home GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 GOFLAGS=-mod=mod mise exec -- /opt/sayso/lsp/bin/gopls check warm.go \
+ && rm -rf /tmp/warm /tmp/warm-home/.cache/goimports
+USER 0:0
+RUN mv /tmp/warm-home/.cache /opt/sayso/lsp/cache && rm -rf /tmp/warm-home \
+ && chown -R 0:0 /opt/sayso/lsp/cache && chmod -R a+rX,go-w /opt/sayso/lsp/cache
+USER 10001:10001
 WORKDIR /home/sayso
 ENTRYPOINT ["/usr/local/bin/sayso"]
 CMD ["serve", "--role", "worker"]

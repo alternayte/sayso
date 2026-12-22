@@ -257,9 +257,9 @@ func TestSCN_RUN_014_ExecutionOff(t *testing.T) {
 		names := toolNames(reqs[0])
 		sort.Strings(names)
 		want := map[string][]string{
-			"plan":      {"find", "grep", "ls", "read", "record_hypothesis"},
-			"sweep":     {"find", "grep", "ls", "mcp__catalog__catalog_owner", "mcp__catalog__catalog_search", "read", "record_finding", "set_assessment"},
-			"challenge": {"challenge_result", "find", "grep", "ls", "mcp__catalog__catalog_owner", "mcp__catalog__catalog_search", "read"},
+			"plan":      {"callers", "definition", "find", "grep", "implementations", "ls", "read", "record_hypothesis", "references"},
+			"sweep":     {"callers", "definition", "find", "grep", "implementations", "ls", "mcp__catalog__catalog_owner", "mcp__catalog__catalog_search", "read", "record_finding", "references", "set_assessment"},
+			"challenge": {"callers", "challenge_result", "definition", "find", "grep", "implementations", "ls", "mcp__catalog__catalog_owner", "mcp__catalog__catalog_search", "read", "references"},
 		}[stage]
 		if strings.Join(names, ",") != strings.Join(want, ",") {
 			t.Fatalf("%s tools %v, want %v", stage, names, want)
@@ -267,7 +267,8 @@ func TestSCN_RUN_014_ExecutionOff(t *testing.T) {
 	}
 	refused := false
 	for _, e := range h.events(t, o.run.ID) {
-		if e.Type == "env" {
+		// The syntax index is the one env event with execution off.
+		if e.Type == "env" && e.Name != "index" {
 			t.Fatalf("an env event with execution off: %+v", e)
 		}
 		if e.Name == "record_finding" && strings.Contains(e.Preview, "code execution is off") {
