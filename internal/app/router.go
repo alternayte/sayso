@@ -169,7 +169,7 @@ func registerOperations(api huma.API, d *Deps, f *Features) {
 	f.Auth.Register(v1)
 	f.Settings.Register(v1)
 	audit.Register(v1, d.Pool, auth.Op(auth.Admin))
-	actor := func(ctx context.Context) audit.Actor { return auth.UserFrom(ctx).Actor() }
+	actor := auth.ActorFrom
 	review.RegisterStatus(v1, d.Pool, f.Settings, auth.Op(auth.Viewer))
 	rv := &review.API{Pool: d.Pool, Temporal: d.Temporal}
 	if d.Config != nil {
@@ -179,6 +179,11 @@ func registerOperations(api huma.API, d *Deps, f *Features) {
 		rv.Namespace = d.Config.TemporalNamespace
 	}
 	rv.Register(v1, auth.Op(auth.Viewer), auth.Op(auth.Maintainer), actor)
+	svc := &review.ServiceAPI{API: rv, Version: Version}
+	if d.Config != nil {
+		svc.BaseURL = d.Config.BaseURL
+	}
+	svc.Register(v1, auth.ServiceOp(auth.Viewer))
 	(&runner.RunsAPI{Pool: d.Pool, Stores: f.Stores}).Register(v1, auth.Op(auth.Viewer))
 	setup.Register(v1, d.Pool, auth.Op(auth.Admin))
 	review.RegisterRunnerTest(v1, d.Pool, func() client.Client { return d.Temporal }, auth.Op(auth.Admin), actor)
@@ -217,6 +222,9 @@ func registerOperations(api huma.API, d *Deps, f *Features) {
 	github.Register(v1, d.Pool, auth.Op(auth.Admin), ingress)
 	registerDiagnostics(v1, d, f)
 }
+
+// Version is the version of the binary; main sets it.
+var Version = "dev"
 
 // OpenAPI returns the OpenAPI document of the API as JSON.
 func OpenAPI() ([]byte, error) {

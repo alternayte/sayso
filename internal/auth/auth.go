@@ -302,6 +302,21 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				http.SetCookie(w, s.cookie(SessionCookie, "", -1))
 			}
 		}
+		if tok := bearerServiceKey(r); tok != "" {
+			k, err := s.serviceKey(ctx, tok)
+			if err != nil {
+				s.log.Warn("service key check failed", "error", err)
+				http.Error(w, "service key check failed", http.StatusInternalServerError)
+				return
+			}
+			if k == nil {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"status":401,"title":"Unauthorized","detail":"the service key is not valid or was revoked"}`))
+				return
+			}
+			ctx = WithServiceKey(ctx, k)
+		}
 		if c, err := r.Cookie(setupCookie); err == nil && s.validSetupCookie(c.Value) {
 			ctx = context.WithValue(ctx, setupKey, true)
 		}

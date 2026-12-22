@@ -101,6 +101,23 @@ var required = map[string]string{
 	"list-agent-images":         "admin",
 	"put-agent-image":           "admin",
 	"delete-agent-image":        "admin",
+	"list-service-keys":         "admin",
+	"create-service-key":        "admin",
+	"revoke-service-key":        "admin",
+	"get-service-connection":    "viewer",
+	"get-service-head-result":   "viewer",
+}
+
+// serviceOps are the operations that a service key may call (issue #38).
+// A key gets 403 on every other operation.
+var serviceOps = map[string]bool{"get-service-connection": true, "get-service-head-result": true}
+
+type bearer struct{ key string }
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.key)
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 var rank = map[string]int{"anonymous": 0, "viewer": 1, "maintainer": 2, "admin": 3}
@@ -118,6 +135,13 @@ func TestSCN_AUTH_005_RouteRights(t *testing.T) {
 	clients["viewer"], _ = e.SignIn(t, "dev-bob")
 	clients["maintainer"], _ = e.SignIn(t, "dev-alice")
 	clients["admin"], _ = e.SignIn(t, "octo-admin")
+	var key struct {
+		Key string `json:"key"`
+	}
+	if code := apptest.JSON(t, clients["admin"], http.MethodPost, e.Base+"/api/v1/service-keys", map[string]string{"name": "program"}, &key); code != http.StatusCreated {
+		t.Fatalf("create key: %d", code)
+	}
+	clients["service"] = &http.Client{Transport: bearer{key.Key}}
 
 	var doc struct {
 		Paths map[string]map[string]struct {
@@ -152,6 +176,15 @@ func TestSCN_AUTH_005_RouteRights(t *testing.T) {
 					continue
 				}
 				denied := code == http.StatusUnauthorized || code == http.StatusForbidden
+				if who == "service" {
+					if serviceOps[op.OperationID] && denied {
+						t.Errorf("%s %s with a service key: %d, want access", method, path, code)
+					}
+					if !serviceOps[op.OperationID] && min != "public" && code != http.StatusForbidden {
+						t.Errorf("%s %s with a service key: %d, want 403", method, path, code)
+					}
+					continue
+				}
 				allowed := min == "public" || rank[who] >= rank[min]
 				if allowed && denied && op.OperationID != "create-setup-session" {
 					t.Errorf("%s %s as %s: %d, want access", method, path, who, code)

@@ -11,6 +11,7 @@ import {
   GitPullRequest,
   FileCode2,
   HardDrive,
+  KeyRound,
   NotebookPen,
   Home,
   LogOut,
@@ -52,6 +53,7 @@ const nav: NavItem[] = [
   { to: "/settings/config", label: "nav.config", Icon: FileCode2, min: "admin" },
   { to: "/settings/general", label: "nav.general", Icon: Settings2, min: "admin" },
   { to: "/settings/access", label: "nav.access", Icon: Users, min: "admin" },
+  { to: "/settings/service-keys", label: "nav.servicekeys", Icon: KeyRound, min: "admin" },
   { to: "/audit", label: "nav.audit", Icon: ScrollText, min: "admin" },
   { to: "/diagnostics", label: "nav.diagnostics", Icon: Activity, min: "admin" },
 ];

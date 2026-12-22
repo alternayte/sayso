@@ -16,6 +16,7 @@ import (
 var version = "dev"
 
 func main() {
+	app.Version = version
 	if err := root().ExecuteContext(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, "sayso:", err)
 		os.Exit(1)

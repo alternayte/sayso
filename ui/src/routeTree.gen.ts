@@ -29,6 +29,7 @@ import { Route as AppSettingsGuidanceRouteImport } from './routes/_app/settings/
 import { Route as AppSettingsImagesRouteImport } from './routes/_app/settings/images'
 import { Route as AppSettingsMcpRouteImport } from './routes/_app/settings/mcp'
 import { Route as AppSettingsModelsRouteImport } from './routes/_app/settings/models'
+import { Route as AppSettingsServiceKeysRouteImport } from './routes/_app/settings/service-keys'
 import { Route as AppSettingsSkillsRouteImport } from './routes/_app/settings/skills'
 import { Route as AppSettingsStorageRouteImport } from './routes/_app/settings/storage'
 import { Route as AppSteeringIndexRouteImport } from './routes/_app/steering/index'
@@ -135,6 +136,11 @@ const AppSettingsModelsRoute = AppSettingsModelsRouteImport.update({
   path: '/settings/models',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSettingsServiceKeysRoute = AppSettingsServiceKeysRouteImport.update({
+  id: '/settings/service-keys',
+  path: '/settings/service-keys',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsSkillsRoute = AppSettingsSkillsRouteImport.update({
   id: '/settings/skills',
   path: '/settings/skills',
@@ -186,6 +192,7 @@ export interface FileRoutesByFullPath {
   '/settings/images': typeof AppSettingsImagesRoute
   '/settings/mcp': typeof AppSettingsMcpRoute
   '/settings/models': typeof AppSettingsModelsRoute
+  '/settings/service-keys': typeof AppSettingsServiceKeysRoute
   '/settings/skills': typeof AppSettingsSkillsRoute
   '/settings/storage': typeof AppSettingsStorageRoute
   '/repositories/': typeof AppRepositoriesIndexRoute
@@ -213,6 +220,7 @@ export interface FileRoutesByTo {
   '/settings/images': typeof AppSettingsImagesRoute
   '/settings/mcp': typeof AppSettingsMcpRoute
   '/settings/models': typeof AppSettingsModelsRoute
+  '/settings/service-keys': typeof AppSettingsServiceKeysRoute
   '/settings/skills': typeof AppSettingsSkillsRoute
   '/settings/storage': typeof AppSettingsStorageRoute
   '/repositories': typeof AppRepositoriesIndexRoute
@@ -242,6 +250,7 @@ export interface FileRoutesById {
   '/_app/settings/images': typeof AppSettingsImagesRoute
   '/_app/settings/mcp': typeof AppSettingsMcpRoute
   '/_app/settings/models': typeof AppSettingsModelsRoute
+  '/_app/settings/service-keys': typeof AppSettingsServiceKeysRoute
   '/_app/settings/skills': typeof AppSettingsSkillsRoute
   '/_app/settings/storage': typeof AppSettingsStorageRoute
   '/_app/repositories/': typeof AppRepositoriesIndexRoute
@@ -271,6 +280,7 @@ export interface FileRouteTypes {
     | '/settings/images'
     | '/settings/mcp'
     | '/settings/models'
+    | '/settings/service-keys'
     | '/settings/skills'
     | '/settings/storage'
     | '/repositories/'
@@ -298,6 +308,7 @@ export interface FileRouteTypes {
     | '/settings/images'
     | '/settings/mcp'
     | '/settings/models'
+    | '/settings/service-keys'
     | '/settings/skills'
     | '/settings/storage'
     | '/repositories'
@@ -326,6 +337,7 @@ export interface FileRouteTypes {
     | '/_app/settings/images'
     | '/_app/settings/mcp'
     | '/_app/settings/models'
+    | '/_app/settings/service-keys'
     | '/_app/settings/skills'
     | '/_app/settings/storage'
     | '/_app/repositories/'
@@ -484,6 +496,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsModelsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings/service-keys': {
+      id: '/_app/settings/service-keys'
+      path: '/settings/service-keys'
+      fullPath: '/settings/service-keys'
+      preLoaderRoute: typeof AppSettingsServiceKeysRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings/skills': {
       id: '/_app/settings/skills'
       path: '/settings/skills'
@@ -545,6 +564,7 @@ interface AppRouteChildren {
   AppSettingsImagesRoute: typeof AppSettingsImagesRoute
   AppSettingsMcpRoute: typeof AppSettingsMcpRoute
   AppSettingsModelsRoute: typeof AppSettingsModelsRoute
+  AppSettingsServiceKeysRoute: typeof AppSettingsServiceKeysRoute
   AppSettingsSkillsRoute: typeof AppSettingsSkillsRoute
   AppSettingsStorageRoute: typeof AppSettingsStorageRoute
   AppRepositoriesIndexRoute: typeof AppRepositoriesIndexRoute
@@ -571,6 +591,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsImagesRoute: AppSettingsImagesRoute,
   AppSettingsMcpRoute: AppSettingsMcpRoute,
   AppSettingsModelsRoute: AppSettingsModelsRoute,
+  AppSettingsServiceKeysRoute: AppSettingsServiceKeysRoute,
   AppSettingsSkillsRoute: AppSettingsSkillsRoute,
   AppSettingsStorageRoute: AppSettingsStorageRoute,
   AppRepositoriesIndexRoute: AppRepositoriesIndexRoute,

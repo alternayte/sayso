@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/alternayte/sayso/internal/runner"
 )
 
 // Redactor replaces known secret values with [redacted:<name>].
@@ -39,6 +41,7 @@ func (r *Redactor) Remove(value string) {
 
 // Redact returns s with every known secret value replaced.
 func (r *Redactor) Redact(s string) string {
+	s = runner.RedactTokens(s)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	// The longest value first, so a secret that contains another one is

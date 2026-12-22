@@ -593,6 +593,46 @@
         ],
         "type": "object"
       },
+      "ConnectionBody": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "enum": [
+              "off",
+              "shadow",
+              "comment",
+              "gate"
+            ],
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the running Sayso binary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "Create-service-keyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Who uses the key, for example the name of the program",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "Create-setup-sessionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1868,6 +1908,82 @@
         ],
         "type": "object"
       },
+      "NewServiceKeyBody": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "description": "The key. Sayso shows it once and stores only its SHA-256.",
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "prefix": {
+            "description": "The first characters of the key, to recognise it",
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "id",
+          "name",
+          "prefix",
+          "created_by",
+          "created_at",
+          "last_used_at",
+          "revoked_at",
+          "revoked_by"
+        ],
+        "type": "object"
+      },
+      "OverrideBody": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "login",
+          "reason",
+          "at"
+        ],
+        "type": "object"
+      },
       "PlanBody": {
         "additionalProperties": false,
         "properties": {
@@ -3078,6 +3194,260 @@
         "required": [
           "name",
           "url"
+        ],
+        "type": "object"
+      },
+      "ServiceChallenge": {
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "description": "not_challenged when the challenge stage did not check the finding",
+            "enum": [
+              "confirmed",
+              "downgraded",
+              "refuted",
+              "duplicate",
+              "not_challenged"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "ServiceEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "test",
+              "trace",
+              "call_path",
+              "reasoning"
+            ],
+            "type": "string"
+          },
+          "test_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "ServiceFinding": {
+        "additionalProperties": false,
+        "properties": {
+          "blocking": {
+            "type": "boolean"
+          },
+          "body": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "challenge": {
+            "$ref": "#/components/schemas/ServiceChallenge"
+          },
+          "end_line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/ServiceEvidence"
+          },
+          "id": {
+            "description": "The ledger ID, S-\u003cn\u003e",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "pre_existing": {
+            "type": "boolean"
+          },
+          "severity": {
+            "enum": [
+              "blocker",
+              "major",
+              "minor",
+              "nit"
+            ],
+            "type": "string"
+          },
+          "start_line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "fixed",
+              "withdrawn",
+              "dismissed",
+              "conceded",
+              "resolved_by_human"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "severity",
+          "category",
+          "blocking",
+          "pre_existing",
+          "evidence",
+          "challenge",
+          "path",
+          "start_line",
+          "end_line",
+          "title",
+          "body"
+        ],
+        "type": "object"
+      },
+      "ServiceKeyBody": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "prefix": {
+            "description": "The first characters of the key, to recognise it",
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "created_by",
+          "created_at",
+          "last_used_at",
+          "revoked_at",
+          "revoked_by"
+        ],
+        "type": "object"
+      },
+      "ServiceResult": {
+        "additionalProperties": false,
+        "properties": {
+          "findings": {
+            "description": "The open findings of the ledger and the findings that this round closed",
+            "items": {
+              "$ref": "#/components/schemas/ServiceFinding"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "description": "A blocking verdict fails the check only in gate",
+            "enum": [
+              "off",
+              "shadow",
+              "comment",
+              "gate"
+            ],
+            "type": "string"
+          },
+          "override": {
+            "$ref": "#/components/schemas/OverrideBody",
+            "description": "A maintainer used /sayso override: the check is success whatever the verdict"
+          },
+          "reason": {
+            "description": "Why the round failed, was cancelled or was skipped",
+            "type": "string"
+          },
+          "risk": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "round_id": {
+            "type": "string"
+          },
+          "round_url": {
+            "type": "string"
+          },
+          "status": {
+            "description": "none when the head has no round yet",
+            "enum": [
+              "none",
+              "queued",
+              "running",
+              "publishing",
+              "done",
+              "failed",
+              "cancelled",
+              "budget_exceeded",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "blocking",
+              "changes_suggested",
+              "looks_good"
+            ],
+            "type": "string"
+          },
+          "waits_for": {
+            "description": "What a queued round waits for",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "mode",
+          "override",
+          "findings"
         ],
         "type": "object"
       },
@@ -6896,6 +7266,229 @@
         },
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/v1/service-keys": {
+      "get": {
+        "operationId": "list-service-keys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ServiceKeyBody"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "service keys"
+        ]
+      },
+      "post": {
+        "operationId": "create-service-key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Create-service-keyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewServiceKeyBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "service keys"
+        ]
+      }
+    },
+    "/api/v1/service-keys/{id}/revoke": {
+      "post": {
+        "operationId": "revoke-service-key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceKeyBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "service keys"
+        ]
+      }
+    },
+    "/api/v1/service/connection": {
+      "get": {
+        "description": "Returns the Sayso version and, with a repository, its mode.",
+        "operationId": "get-service-connection",
+        "parameters": [
+          {
+            "description": "owner/name",
+            "explode": false,
+            "in": "query",
+            "name": "repository",
+            "schema": {
+              "description": "owner/name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Test the connection",
+        "tags": [
+          "service"
+        ]
+      }
+    },
+    "/api/v1/service/reviews/{owner}/{name}/{number}/heads/{sha}": {
+      "get": {
+        "description": "Returns the newest round of a pull request head with its verdict and findings. A head with no round has status none.",
+        "operationId": "get-service-head-result",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sha",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{40}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the review result of a head",
+        "tags": [
+          "service"
         ]
       }
     },

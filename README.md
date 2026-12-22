@@ -91,6 +91,7 @@ The API listens on `127.0.0.1:8080`. Put a reverse proxy with TLS in front of it
 - [MCP](docs/mcp.md): MCP servers, the MCP proxy and tool allowlists.
 - [Skills](docs/skills.md): skill resolution, Skael, extensions, guidance and `.sayso.yml`.
 - [Security](docs/security.md): the security model, run tokens, redaction and secret storage.
+- [Service API](docs/service-api.md): service keys, the connection test and the review result of a head, for programs.
 - [Operations](docs/operations.md): storage, metrics, the Temporal UI, `sayso doctor`, configuration as YAML, upgrades and backups.
 
 ## Build from source
