@@ -258,14 +258,22 @@ func Reconcile(ctx context.Context, tx pgx.Tx, in Input) (Outcome, error) {
 		}
 		switch target.Status {
 		case StatusOpen:
-			// A repeat of an open finding updates it; no new comment.
+			// A repeat of an open finding updates it; no new comment. A
+			// repeat with no challenge of its own moves the location only:
+			// it keeps the severity, evidence and blocking mark of the
+			// stored finding, so an unchallenged claim neither clears nor
+			// raises the mark. The overlay can still turn blocking off.
 			checked[target.ID] = true
 			target.Path, target.StartLine, target.EndLine = NormalizePath(c.Path), c.StartLine, c.EndLine
-			target.Severity, target.Blocking, target.PreExisting = c.Severity, blocking, c.PreExisting
-			ev, _ := json.Marshal(c.Evidence)
+			if c.Challenge != nil {
+				target.Severity, target.Evidence, target.Blocking, target.PreExisting = c.Severity, c.Evidence, blocking, c.PreExisting
+			} else {
+				target.Blocking = target.Blocking && in.Block && !target.PreExisting
+			}
+			ev, _ := json.Marshal(target.Evidence)
 			if _, err := tx.Exec(ctx, `UPDATE findings SET path = $2, start_line = $3, end_line = $4, last_round_id = $5, commit_sha = $6,
 				severity = $7, blocking = $8, evidence = $9, pre_existing = $10, updated_at = now() WHERE id = $1`,
-				target.ID, target.Path, target.StartLine, target.EndLine, in.RoundID, in.HeadSHA, c.Severity, blocking, ev, c.PreExisting); err != nil {
+				target.ID, target.Path, target.StartLine, target.EndLine, in.RoundID, in.HeadSHA, target.Severity, target.Blocking, ev, target.PreExisting); err != nil {
 				return out, err
 			}
 			if err := Event(ctx, tx, target.ID, round, agent, "reraised", ""); err != nil {

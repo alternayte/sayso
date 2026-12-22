@@ -110,7 +110,12 @@ func (e *env) thread(n int, id int64) fakegh.Comment {
 func TestSCN_FND_004_005_RepeatMovesAndFixResolves(t *testing.T) {
 	s := &scripted{}
 	e := start(t, s.script, nil)
-	s.set(withFindings(rounding(3)))
+	e.SQL(t, `UPDATE repositories SET mode = 'gate'`)
+	blocker := rounding(3)
+	blocker.Severity = "blocker"
+	blocker.Evidence = runner.Evidence{Kind: "test", Detail: "TestSplitRemainder fails.", TestPath: ".sayso-tests/split_test.go"}
+	blocker.Challenge = &runner.Challenge{Outcome: "confirmed", Reason: "The test fails."}
+	s.set(withFindings(blocker))
 	pr := e.openWith(t, splitFile("func Split() {}", "// a", "// b", "// c"))
 	waitFor(t, 60*time.Second, "round 1", func() bool { return e.rounds(t, "acme/payments", pr.Number, "done") == 1 })
 	top := e.sayso(pr.Number)
@@ -119,8 +124,10 @@ func TestSCN_FND_004_005_RepeatMovesAndFixResolves(t *testing.T) {
 	}
 
 	// SCN-FND-004: same_as at a new line updates the location, posts nothing.
-	moved := rounding(5)
-	moved.SameAs = "S-1"
+	// The repeat has no challenge of its own, so the confirmed blocker keeps
+	// its mark and the gate check stays failure (#41).
+	moved := blocker
+	moved.StartLine, moved.EndLine, moved.SameAs, moved.Challenge = 5, 5, "S-1", nil
 	s.set(withFindings(moved))
 	e.push(t, pr.Number, splitFile("func Split() {}", "// x", "// a", "// b", "// c"))
 	waitFor(t, 60*time.Second, "round 2", func() bool { return e.rounds(t, "acme/payments", pr.Number, "done") == 2 })
@@ -129,6 +136,14 @@ func TestSCN_FND_004_005_RepeatMovesAndFixResolves(t *testing.T) {
 	}
 	if n := e.Count(t, `SELECT count(*) FROM findings WHERE seq = 1 AND start_line = 5 AND status = 'open'`); n != 1 {
 		t.Fatal("the location did not move")
+	}
+	var verdict string
+	_ = e.Deps.Pool.QueryRow(context.Background(), `SELECT verdict FROM rounds WHERE head_sha = $1`, e.head(pr.Number)).Scan(&verdict)
+	if n := e.Count(t, `SELECT count(*) FROM findings WHERE seq = 1 AND blocking AND severity = 'blocker'`); n != 1 || verdict != "blocking" {
+		t.Fatalf("the repeat cleared the blocker: blocking rows %d, verdict %q", n, verdict)
+	}
+	if c := e.check(e.head(pr.Number)); c.Conclusion != "failure" {
+		t.Fatalf("round 2 check: %+v", c)
 	}
 
 	// SCN-FND-005: update_finding fixed replies, resolves and writes the event.
@@ -148,7 +163,6 @@ func TestSCN_FND_004_005_RepeatMovesAndFixResolves(t *testing.T) {
 	if n := e.Count(t, `SELECT count(*) FROM finding_events e JOIN findings f ON f.id = e.finding_id WHERE f.seq = 1 AND e.type = 'fixed' AND e.actor = 'agent'`); n != 1 {
 		t.Fatalf("fixed events: %d", n)
 	}
-	var verdict string
 	_ = e.Deps.Pool.QueryRow(context.Background(), `SELECT verdict FROM rounds WHERE head_sha = $1`, head).Scan(&verdict)
 	if verdict != "looks_good" {
 		t.Fatalf("verdict %q", verdict)
