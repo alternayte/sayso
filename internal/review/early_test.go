@@ -156,6 +156,22 @@ func TestEarlyReviewPostsOnSameContent(t *testing.T) {
 	if _, code := e.requestEarly(t, c, "run-1/2", bad); code != http.StatusUnprocessableEntity {
 		t.Fatalf("wrong patch SHA-256: %d", code)
 	}
+	// A key limited to acme/web can neither request nor read an early
+	// review of acme/payments.
+	admin, _ := e.SignIn(t, "octo-admin")
+	var limited struct {
+		Key string `json:"key"`
+	}
+	if code := apptest.JSON(t, admin, http.MethodPost, e.Base+"/api/v1/service-keys", map[string]any{"name": "web-only", "repositories": []string{"acme/web"}}, &limited); code != http.StatusCreated {
+		t.Fatalf("limited key: %d", code)
+	}
+	web := &http.Client{Transport: keyClient{limited.Key}}
+	if _, code := e.requestEarly(t, web, "run-1/4", e.earlyBody(files, "Out of scope")); code != http.StatusForbidden {
+		t.Fatalf("limited key request: %d", code)
+	}
+	if code := apptest.JSON(t, web, http.MethodGet, e.Base+"/api/v1/service/early-reviews/"+created.ID, nil, nil); code != http.StatusNotFound {
+		t.Fatalf("limited key read: %d", code)
+	}
 	e.SQL(t, `UPDATE repositories SET mode = 'shadow' WHERE full_name = 'acme/web'`)
 	shadow := e.earlyBody(files, "Web change")
 	shadow["repository"] = "acme/web"

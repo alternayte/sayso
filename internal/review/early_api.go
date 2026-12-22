@@ -122,9 +122,11 @@ func scanEarly(row pgx.Row) (earlyRow, error) {
 	return e, err
 }
 
+// early reads an early review. A service key that does not cover its
+// repository gets 404, so the key learns nothing about it.
 func (a *ServiceAPI) early(ctx context.Context, id uuid.UUID) (earlyRow, error) {
 	e, err := scanEarly(a.Pool.QueryRow(ctx, `SELECT `+earlyCols+earlyFrom+` WHERE e.id = $1`, id))
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && auth.ServiceKeyFrom(ctx) != nil && !auth.ServiceKeyFrom(ctx).Allows(e.RepositoryID)) {
 		return e, huma.Error404NotFound("early review not found")
 	}
 	return e, err
@@ -164,14 +166,13 @@ func (a *ServiceAPI) createEarly(ctx context.Context, key string, in EarlyReques
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return EarlyCreated{}, err
 	}
-	var repoID uuid.UUID
-	var mode, full string
-	var ghID int64
-	err = a.Pool.QueryRow(ctx, `SELECT id, mode, full_name, github_id FROM repositories WHERE lower(full_name) = lower($1)`, in.Repository).Scan(&repoID, &mode, &full, &ghID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return EarlyCreated{}, huma.Error404NotFound("Sayso does not know the repository " + in.Repository + ": install the GitHub App on it")
-	}
+	repoID, mode, err := a.repository(ctx, in.Repository)
 	if err != nil {
+		return EarlyCreated{}, err
+	}
+	var full string
+	var ghID int64
+	if err := a.Pool.QueryRow(ctx, `SELECT full_name, github_id FROM repositories WHERE id = $1`, repoID).Scan(&full, &ghID); err != nil {
 		return EarlyCreated{}, err
 	}
 	if mode != "comment" && mode != "gate" {

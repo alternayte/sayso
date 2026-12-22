@@ -100,7 +100,7 @@ A new request with the same `run_url`, or one that names a queued or running ear
 
 Finding IDs come from one sequence per pull request. An early review with `pull_request`, or with an earlier attempt that had one, takes its new IDs from that sequence. An early review with no pull request numbers its own findings. They get their final IDs from the sequence of the pull request when Sayso posts the early review there, and the result then shows the final IDs.
 
-Sayso refuses a request for a repository in `off` or `shadow` mode, and when the monthly budget is spent. The round budget, `max_concurrent_rounds` and the admission queue apply as for each round. Sayso stores the patch as run data, with the retention of its store.
+Sayso refuses a request for a repository in `off` or `shadow` mode, and when the monthly budget is spent. A key with a repository list gets 403 for a request on another repository, and 404 when it reads an early review of another repository. The round budget, `max_concurrent_rounds` and the admission queue apply as for each round. Sayso stores the patch as run data, with the retention of its store.
 
 During an early review, Sayso writes nothing to GitHub: no branch, commit, check run, comment or reaction. The early review does not change the ledger of a pull request until Sayso posts it.
 

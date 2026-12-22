@@ -683,7 +683,10 @@ func postEarly(ctx context.Context, tx pgx.Tx, earlyID, pullReview uuid.UUID, he
 	if claimHead != nil && *claimHead == head {
 		check = claimCheck
 	}
-	if _, err := tx.Exec(ctx, `UPDATE rounds SET review_id = $2, head_sha = $3, verdict = $4, ledger_outcome = $5, check_run_id = coalesce($6, check_run_id) WHERE id = $1`,
+	// The round joins the pull request now: it orders after the rounds of
+	// the pull request, for the commits since the last round and the ledger
+	// as the round left it.
+	if _, err := tx.Exec(ctx, `UPDATE rounds SET review_id = $2, head_sha = $3, verdict = $4, ledger_outcome = $5, check_run_id = coalesce($6, check_run_id), created_at = now() WHERE id = $1`,
 		roundID, pullReview, head, out.Verdict, raw, check); err != nil {
 		return roundID, err
 	}
