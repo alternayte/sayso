@@ -171,6 +171,23 @@ func TestServiceHeadResult(t *testing.T) {
 		t.Fatalf("#2 round 2 result: %+v", r)
 	}
 
+	// Round 3 fixes S-1. The head of round 2 still reads S-1 open; the head
+	// of round 3 lists it as closed by that round.
+	head2 := e.head(2)
+	fix := lookGood()
+	fix.LedgerUpdates = []runner.LedgerUpdate{{FindingID: "S-1", Status: "fixed", Reason: "The remainder is added."}}
+	mu.Lock()
+	results[2] = fix
+	mu.Unlock()
+	e.push(t, 2, splitFile("func Split() { add() }", "// a", "// b", "// c"))
+	waitFor(t, 60*time.Second, "round 3 of #2", func() bool { return e.rounds(t, "acme/payments", 2, "done") == 3 })
+	if r := e.headResult(t, c, 2, head2); len(r.Findings) != 1 || r.Findings[0].Status != "open" {
+		t.Fatalf("#2 round 2 result after round 3: %+v", r.Findings)
+	}
+	if r := e.headResult(t, c, 2, e.head(2)); len(r.Findings) != 1 || r.Findings[0].Status != "fixed" {
+		t.Fatalf("#2 round 3 result: %+v", r.Findings)
+	}
+
 	if code := apptest.JSON(t, c, http.MethodGet, e.Base+"/api/v1/service/reviews/acme/payments/2/heads/0123456789012345678901234567890123456789", nil, nil); code != http.StatusOK {
 		t.Fatalf("unknown head: %d", code)
 	}

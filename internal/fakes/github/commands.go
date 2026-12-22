@@ -42,7 +42,8 @@ func (f *Fake) commandRoutes(mux *http.ServeMux) {
 }
 
 // pendingTree is a tree of the Git Data API that the fake builds only when
-// a commit uses it: base is the commit whose tree it changes.
+// a commit uses it: base is the tree SHA that it changes, which must be the
+// tree of the parent of that commit.
 type pendingTree struct {
 	base  string
 	files map[string]string
@@ -67,8 +68,7 @@ func (f *Fake) getRef(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ref": "refs/heads/" + r.PathValue("branch"), "object": map[string]any{"sha": sha, "type": "commit"}})
 }
 
-// getCommit answers with the commit SHA as the tree SHA: the fake keys a
-// pending tree by the commit it changes.
+// getCommit answers with the message and the real tree SHA of a commit.
 func (f *Fake) getCommit(w http.ResponseWriter, r *http.Request) {
 	if !f.instCall(w, r) {
 		return
@@ -90,7 +90,11 @@ func (f *Fake) getCommit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
 		return
 	}
-	msg, _ := f.git(repo.dir, "log", "-1", "--format=%B", sha)
+	msg, err := f.git(repo.dir, "log", "-1", "--format=%B", sha)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"sha": sha, "message": msg, "tree": map[string]any{"sha": strings.TrimSpace(tree)}})
 }
 

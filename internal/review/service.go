@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/alternayte/sayso/internal/findings"
+	"github.com/alternayte/sayso/internal/runner"
 )
 
 // ServiceAPI is the API that a program reads with a service key: the
@@ -42,12 +43,6 @@ type ServiceChallenge struct {
 	Reason  string `json:"reason,omitempty"`
 }
 
-type ServiceEvidence struct {
-	Kind     string `json:"kind" enum:"test,trace,call_path,reasoning"`
-	Detail   string `json:"detail"`
-	TestPath string `json:"test_path,omitempty"`
-}
-
 type ServiceFinding struct {
 	ID          string           `json:"id" doc:"The ledger ID, S-<n>"`
 	Status      string           `json:"status" enum:"open,fixed,withdrawn,dismissed,conceded,resolved_by_human"`
@@ -55,7 +50,7 @@ type ServiceFinding struct {
 	Category    string           `json:"category"`
 	Blocking    bool             `json:"blocking"`
 	PreExisting bool             `json:"pre_existing"`
-	Evidence    ServiceEvidence  `json:"evidence"`
+	Evidence    runner.Evidence  `json:"evidence"`
 	Challenge   ServiceChallenge `json:"challenge"`
 	Path        string           `json:"path"`
 	StartLine   int              `json:"start_line"`
@@ -84,7 +79,7 @@ func serviceFinding(f findings.Finding) ServiceFinding {
 		ch = ServiceChallenge{Outcome: f.Challenge.Outcome, Reason: f.Challenge.Reason}
 	}
 	return ServiceFinding{ID: f.Label(), Status: f.Status, Severity: f.Severity, Category: f.Category, Blocking: f.Blocking, PreExisting: f.PreExisting,
-		Evidence: ServiceEvidence{Kind: f.Evidence.Kind, Detail: f.Evidence.Detail, TestPath: f.Evidence.TestPath}, Challenge: ch,
+		Evidence: f.Evidence, Challenge: ch,
 		Path: f.Path, StartLine: f.StartLine, EndLine: f.EndLine, Title: f.Title, Body: f.Body}
 }
 
@@ -106,18 +101,41 @@ func (a *ServiceAPI) roundResult(ctx context.Context, roundID uuid.UUID, mode st
 			return out, err
 		}
 	}
-	closed := map[uuid.UUID]bool{}
-	rows, err := a.Pool.Query(ctx, `SELECT DISTINCT f.id FROM findings f JOIN finding_events e ON e.finding_id = f.id
-		WHERE f.review_id = $1 AND e.round_id = $2 AND f.status <> 'open' AND f.first_round_id <> $2`, reviewID, roundID)
+	// The ledger as this round left it: the findings that existed at the
+	// round, with their status until the next round of the review started
+	// (now for the newest round). Severity and location are the current
+	// ones.
+	rows, err := a.Pool.Query(ctx, `
+		WITH me AS (SELECT review_id, created_at FROM rounds WHERE id = $1),
+		cutoff AS (SELECT coalesce((SELECT min(r.created_at) FROM rounds r, me WHERE r.review_id = me.review_id AND r.created_at > me.created_at), now()) AS at)
+		SELECT f.id,
+			coalesce((SELECT CASE WHEN e.type IN ('raised', 'reopened') THEN 'open' ELSE e.type END FROM finding_events e, cutoff
+				WHERE e.finding_id = f.id AND e.at <= cutoff.at AND e.type IN ('raised', 'reopened', 'fixed', 'withdrawn', 'dismissed', 'conceded', 'resolved_by_human')
+				ORDER BY e.at DESC LIMIT 1), f.status),
+			EXISTS (SELECT 1 FROM finding_events e WHERE e.finding_id = f.id AND e.round_id = $1 AND f.first_round_id <> $1
+				AND e.type IN ('fixed', 'withdrawn', 'dismissed', 'conceded', 'resolved_by_human'))
+		FROM findings f JOIN rounds fr ON fr.id = f.first_round_id, me
+		WHERE f.review_id = me.review_id AND fr.created_at <= me.created_at`, roundID)
 	if err != nil {
 		return out, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	if err != nil {
-		return out, err
+	type state struct {
+		status string
+		closed bool
 	}
-	for _, id := range ids {
-		closed[id] = true
+	at := map[uuid.UUID]state{}
+	for rows.Next() {
+		var id uuid.UUID
+		var st state
+		if err := rows.Scan(&id, &st.status, &st.closed); err != nil {
+			rows.Close()
+			return out, err
+		}
+		at[id] = st
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return out, err
 	}
 	err = pgx.BeginFunc(ctx, a.Pool, func(tx pgx.Tx) error {
 		fs, err := findings.List(ctx, tx, reviewID)
@@ -125,9 +143,15 @@ func (a *ServiceAPI) roundResult(ctx context.Context, roundID uuid.UUID, mode st
 			return err
 		}
 		for _, f := range fs {
-			if f.Status == findings.StatusOpen || closed[f.ID] {
-				out.Findings = append(out.Findings, serviceFinding(f))
+			st, ok := at[f.ID]
+			if !ok || (st.status != findings.StatusOpen && !st.closed) {
+				continue
 			}
+			if st.status != f.Status {
+				f.Status = st.status
+				f.Blocking = f.Blocking && st.status == findings.StatusOpen
+			}
+			out.Findings = append(out.Findings, serviceFinding(f))
 		}
 		return nil
 	})
@@ -136,7 +160,7 @@ func (a *ServiceAPI) roundResult(ctx context.Context, roundID uuid.UUID, mode st
 
 func (a *ServiceAPI) repositoryMode(ctx context.Context, full string) (string, error) {
 	var mode string
-	err := a.Pool.QueryRow(ctx, `SELECT mode FROM repositories WHERE lower(full_name) = lower($1)`, full).Scan(&mode)
+	err := a.Pool.QueryRow(ctx, `SELECT mode FROM repositories WHERE lower(full_name) = lower($1) AND removed_at IS NULL`, full).Scan(&mode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", huma.Error404NotFound("Sayso does not know the repository " + full + ": install the GitHub App on it")
 	}

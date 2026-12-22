@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/alternayte/sayso/internal/audit"
 )
@@ -26,7 +27,6 @@ type ServiceKey struct {
 	Name string
 }
 
-// Actor returns the audit actor of the key.
 func (k *ServiceKey) Actor() audit.Actor {
 	return audit.Actor{Kind: "service_key", Login: k.Name}
 }
@@ -39,7 +39,6 @@ func ServiceKeyFrom(ctx context.Context) *ServiceKey {
 	return k
 }
 
-// WithServiceKey returns ctx with a service key.
 func WithServiceKey(ctx context.Context, k *ServiceKey) context.Context {
 	return context.WithValue(ctx, serviceKeyKey, k)
 }
@@ -76,13 +75,21 @@ func bearerServiceKey(r *http.Request) string {
 // returns nil for an unknown or revoked key.
 func (s *Service) serviceKey(ctx context.Context, tok string) (*ServiceKey, error) {
 	k := &ServiceKey{}
-	err := s.pool.QueryRow(ctx, `UPDATE service_keys SET last_used_at = $2 WHERE key_hash = $1 AND revoked_at IS NULL RETURNING id, name`,
-		hashToken(tok), s.Now()).Scan(&k.ID, &k.Name)
+	var last *time.Time
+	err := s.pool.QueryRow(ctx, `SELECT id, name, last_used_at FROM service_keys WHERE key_hash = $1 AND revoked_at IS NULL`, hashToken(tok)).
+		Scan(&k.ID, &k.Name, &last)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	// The last use is information: one write a minute is enough, and a
+	// program that polls does not lock the row on each request.
+	if now := s.Now(); last == nil || now.Sub(*last) > time.Minute {
+		if _, err := s.pool.Exec(ctx, `UPDATE service_keys SET last_used_at = $2 WHERE id = $1`, k.ID, now); err != nil {
+			return nil, err
+		}
 	}
 	return k, nil
 }
@@ -103,15 +110,16 @@ type NewServiceKeyBody struct {
 	Key string `json:"key" doc:"The key. Sayso shows it once and stores only its SHA-256."`
 }
 
-func (s *Service) serviceKeyBody(ctx context.Context, id uuid.UUID) (ServiceKeyBody, error) {
+const serviceKeyCols = `id::text, name, prefix, created_by, created_at, last_used_at, revoked_at, coalesce(revoked_by, '')`
+
+func scanServiceKey(row pgx.Row) (ServiceKeyBody, error) {
 	var b ServiceKeyBody
-	var revokedBy *string
-	err := s.pool.QueryRow(ctx, `SELECT id::text, name, prefix, created_by, created_at, last_used_at, revoked_at, revoked_by FROM service_keys WHERE id = $1`, id).
-		Scan(&b.ID, &b.Name, &b.Prefix, &b.CreatedBy, &b.CreatedAt, &b.LastUsedAt, &b.RevokedAt, &revokedBy)
-	if revokedBy != nil {
-		b.RevokedBy = *revokedBy
-	}
+	err := row.Scan(&b.ID, &b.Name, &b.Prefix, &b.CreatedBy, &b.CreatedAt, &b.LastUsedAt, &b.RevokedAt, &b.RevokedBy)
 	return b, err
+}
+
+func (s *Service) serviceKeyBody(ctx context.Context, id uuid.UUID) (ServiceKeyBody, error) {
+	return scanServiceKey(s.pool.QueryRow(ctx, `SELECT `+serviceKeyCols+` FROM service_keys WHERE id = $1`, id))
 }
 
 // registerServiceKeys adds the admin operations that create, list and
@@ -121,21 +129,13 @@ func (s *Service) registerServiceKeys(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "list-service-keys", Method: http.MethodGet, Path: "/service-keys", Tags: tags, Metadata: Op(Admin),
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body []ServiceKeyBody }, error) {
-		rows, err := s.pool.Query(ctx, `SELECT id FROM service_keys ORDER BY revoked_at IS NOT NULL, created_at DESC`)
+		rows, err := s.pool.Query(ctx, `SELECT `+serviceKeyCols+` FROM service_keys ORDER BY revoked_at IS NOT NULL, created_at DESC`)
 		if err != nil {
 			return nil, err
 		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ServiceKeyBody, error) { return scanServiceKey(r) })
 		if err != nil {
 			return nil, err
-		}
-		out := make([]ServiceKeyBody, 0, len(ids))
-		for _, id := range ids {
-			b, err := s.serviceKeyBody(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, b)
 		}
 		return &struct{ Body []ServiceKeyBody }{out}, nil
 	})
@@ -169,6 +169,10 @@ func (s *Service) registerServiceKeys(api huma.API) {
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO service_keys (id, name, key_hash, prefix, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6)`,
 				id, name, hashToken(key), key[:len(ServiceKeyPrefix)+4], actor.Login, s.Now()); err != nil {
+				var pgErr *pgconn.PgError
+				if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+					return huma.Error409Conflict("an active key has this name")
+				}
 				return err
 			}
 			return audit.Write(ctx, tx, actor, "service_key.create", name, map[string]any{"id": id.String()})

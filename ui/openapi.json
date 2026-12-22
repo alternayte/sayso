@@ -3220,31 +3220,6 @@
         ],
         "type": "object"
       },
-      "ServiceEvidence": {
-        "additionalProperties": false,
-        "properties": {
-          "detail": {
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "test",
-              "trace",
-              "call_path",
-              "reasoning"
-            ],
-            "type": "string"
-          },
-          "test_path": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "detail"
-        ],
-        "type": "object"
-      },
       "ServiceFinding": {
         "additionalProperties": false,
         "properties": {
@@ -3265,7 +3240,7 @@
             "type": "integer"
           },
           "evidence": {
-            "$ref": "#/components/schemas/ServiceEvidence"
+            "$ref": "#/components/schemas/Evidence"
           },
           "id": {
             "description": "The ledger ID, S-\u003cn\u003e",
