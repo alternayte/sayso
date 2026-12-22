@@ -157,12 +157,9 @@ func TestServiceHeadResult(t *testing.T) {
 		if pr.Number != n {
 			t.Fatalf("pull request %d, want %d", pr.Number, n)
 		}
-		waitFor(t, 60*time.Second, "the round of #"+strconv.Itoa(n), func() bool {
-			return e.rounds(t, "acme/payments", n, "done")+e.rounds(t, "acme/payments", n, "failed") == 1
+		waitFor(t, 60*time.Second, "the neutral check of #"+strconv.Itoa(n), func() bool {
+			return e.rounds(t, "acme/payments", n, "done")+e.rounds(t, "acme/payments", n, "failed") == 1 && e.check(e.head(n)).Conclusion == "neutral"
 		})
-		if c := e.check(e.head(n)); c.Conclusion != "neutral" {
-			t.Fatalf("#%d check: %+v", n, c)
-		}
 	}
 	r1, r2, r3 := e.headResult(t, c, 1, e.head(1)), e.headResult(t, c, 2, e.head(2)), e.headResult(t, c, 3, e.head(3))
 	if r1.Mode != "comment" || r1.Status != "done" || r1.Verdict != "blocking" || len(r1.Findings) != 1 || !r1.Findings[0].Blocking ||
