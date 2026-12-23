@@ -331,6 +331,7 @@ export type SkillRef = {
 
 export type Spec = {
     base_sha: string;
+    early_review?: SpecEarlyReview;
     /**
      * False: no stage may run a command or write a file (SI-21).
      */
@@ -363,6 +364,11 @@ export type Spec = {
     skael?: Skael;
     skill: Skill;
     stages: Array<string>;
+};
+
+export type SpecEarlyReview = {
+    previous: boolean;
+    tree_sha: string;
 };
 
 export type SpecExtension = {

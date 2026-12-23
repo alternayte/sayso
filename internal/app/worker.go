@@ -30,6 +30,7 @@ func StartWorker(ctx context.Context, d *Deps, f *Features) (func(), error) {
 	w.RegisterWorkflowWithOptions(review.PRReview, workflow.RegisterOptions{Name: signals.WorkflowType})
 	w.RegisterWorkflowWithOptions(review.ReviewRound, workflow.RegisterOptions{Name: review.RoundWorkflowType})
 	w.RegisterWorkflowWithOptions(review.AgentWork, workflow.RegisterOptions{Name: review.WorkWorkflowType})
+	w.RegisterWorkflowWithOptions(review.EarlyReview, workflow.RegisterOptions{Name: review.EarlyWorkflowType})
 	w.RegisterActivity(ReviewActivities(d, f))
 	w.RegisterWorkflowWithOptions(review.RunnerTestWorkflow, workflow.RegisterOptions{Name: review.RunnerTestWorkflowType})
 	w.RegisterWorkflowWithOptions(RunnerCheckWorkflow, workflow.RegisterOptions{Name: RunnerCheckWorkflowType})

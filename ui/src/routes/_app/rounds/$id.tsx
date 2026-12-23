@@ -263,7 +263,13 @@ function Round() {
   const [owner = "", name = ""] = (r?.repository ?? "/").split("/");
   return (
     <>
-      {r ? (
+      {r && r.number === 0 ? (
+        <p className="t-crumb mb-2">
+          <Link to="/early-reviews" className="link">
+            {t("round.early.crumb", { repository: r.repository })}
+          </Link>
+        </p>
+      ) : r ? (
         <p className="t-crumb mb-2">
           <Link to="/reviews/$owner/$name/$number" params={{ owner, name, number: String(r.number) }} className="link">
             {r.repository}#{r.number}
@@ -271,7 +277,13 @@ function Round() {
         </p>
       ) : null}
       <PageHead
-        title={r ? t("round.title", { sha: sha7(r.head_sha) }) : t("round.loading")}
+        title={
+          r
+            ? r.number === 0
+              ? t("round.early.title", { title: r.early_title ?? "" })
+              : t("round.title", { sha: sha7(r.head_sha) })
+            : t("round.loading")
+        }
         actions={
           r ? (
             <div className="flex items-center gap-3">

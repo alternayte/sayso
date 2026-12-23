@@ -184,6 +184,7 @@ func registerOperations(api huma.API, d *Deps, f *Features) {
 		svc.BaseURL = d.Config.BaseURL
 	}
 	svc.Register(v1, auth.ServiceOp(auth.Viewer))
+	svc.RegisterEarly(v1, auth.ServiceOp(auth.Maintainer), auth.Op(auth.Viewer), auth.Op(auth.Maintainer))
 	(&runner.RunsAPI{Pool: d.Pool, Stores: f.Stores}).Register(v1, auth.Op(auth.Viewer))
 	setup.Register(v1, d.Pool, auth.Op(auth.Admin))
 	review.RegisterRunnerTest(v1, d.Pool, func() client.Client { return d.Temporal }, auth.Op(auth.Admin), actor)

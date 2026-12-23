@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
@@ -565,4 +566,35 @@ func (f *Fake) contents(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"type": "file", "encoding": "base64", "path": r.PathValue("path"), "sha": strings.TrimSpace(sha),
 		"content": base64.StdEncoding.EncodeToString([]byte(out + "\n"))})
+}
+
+// Patch builds the change that a pull request with files would have,
+// without a branch or a pull request: the base (main), the tree of the
+// base plus the files, and the binary git patch from the base.
+func (f *Fake) Patch(repo string, files map[string]string) (base, tree string, patch []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.repos[repo]
+	base, err := f.git(r.dir, "rev-parse", "main")
+	if err != nil {
+		panic(err)
+	}
+	f.nextID++
+	branch := fmt.Sprintf("fake-patch-%d", f.nextID)
+	sha, err := f.commit(r, branch, base, files, "Patch")
+	if err != nil {
+		panic(err)
+	}
+	if tree, err = f.git(r.dir, "rev-parse", sha+"^{tree}"); err != nil {
+		panic(err)
+	}
+	cmd := exec.Command("git", "diff", "--binary", base, sha)
+	cmd.Dir = r.dir
+	if patch, err = cmd.Output(); err != nil {
+		panic(err)
+	}
+	if _, err := f.git(r.dir, "branch", "-D", branch); err != nil {
+		panic(err)
+	}
+	return base, tree, patch
 }

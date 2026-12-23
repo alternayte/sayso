@@ -8,6 +8,7 @@ import {
   Container,
   Cpu,
   FolderGit2,
+  GitBranchPlus,
   GitPullRequest,
   FileCode2,
   HardDrive,
@@ -38,6 +39,7 @@ type NavItem = { to: string; label: CopyKey; Icon: typeof Home; min: Me["role"] 
 const nav: NavItem[] = [
   { to: "/", label: "nav.home", Icon: Home, min: "viewer" },
   { to: "/reviews", label: "nav.reviews", Icon: GitPullRequest, min: "viewer" },
+  { to: "/early-reviews", label: "nav.early", Icon: GitBranchPlus, min: "viewer" },
   { to: "/repositories", label: "nav.repositories", Icon: FolderGit2, min: "viewer" },
   { to: "/steering", label: "nav.steering", Icon: Compass, min: "maintainer" },
   { to: "/usage", label: "nav.usage", Icon: BarChart3, min: "maintainer" },

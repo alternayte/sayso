@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Spec } from "./protocol/index.js";
@@ -31,12 +31,149 @@ async function git(
   return stdout.trim();
 }
 
+/** Patches reads a patch of an early review: head, or previous. */
+export type Patches = (name: "head" | "previous") => Promise<Buffer | null>;
+
+/** identity is the committer of the head commit of an early review. */
+const identity = {
+  GIT_AUTHOR_NAME: "Sayso",
+  GIT_AUTHOR_EMAIL: "sayso@localhost",
+  GIT_COMMITTER_NAME: "Sayso",
+  GIT_COMMITTER_EMAIL: "sayso@localhost",
+};
+
+/**
+ * buildEarlyHead applies the patch of an early review to the base in the
+ * head worktree and commits it (issue #40). It fails when the tree of the
+ * result is not the tree of the request: then no stage, restore or setup
+ * step runs. The blob fetches of the apply need the token, so it runs
+ * before prepare removes it.
+ */
+async function buildEarlyHead(
+  spec: Spec,
+  ws: Workspace,
+  patches: Patches,
+): Promise<string> {
+  const early = spec.early_review!;
+  const patch = await patches("head");
+  if (!patch) throw new Error("early review: the patch is no longer stored");
+  const file = join(ws.root, "early.patch");
+  writeFileSync(file, patch);
+  try {
+    await git(ws.head, [
+      "apply",
+      "--binary",
+      "--index",
+      "--whitespace=nowarn",
+      file,
+    ]);
+  } catch (e) {
+    throw new Error(
+      `early review: the patch does not apply to the base ${spec.base_sha}: ${
+        e instanceof Error ? e.message : String(e)
+      }`,
+    );
+  }
+  const tree = await git(ws.head, ["write-tree"]);
+  if (tree !== early.tree_sha)
+    throw new Error(
+      `early review: the patch gives the tree ${tree}, not tree_sha ${early.tree_sha}`,
+    );
+  const head = await git(
+    ws.head,
+    [
+      "commit-tree",
+      tree,
+      "-p",
+      spec.base_sha,
+      "-m",
+      spec.pull_request.title || "Early review",
+    ],
+    identity,
+  );
+  await git(ws.head, ["reset", "--quiet", "--soft", head]);
+  if (early.previous) {
+    // The plan stage focuses on the change from the earlier attempt. A
+    // patch that does not apply gives a full review.
+    const prev = await patches("previous").catch(() => null);
+    if (prev) {
+      const prevFile = join(ws.root, "previous.patch");
+      const index = { GIT_INDEX_FILE: join(ws.root, "previous.index") };
+      writeFileSync(prevFile, prev);
+      try {
+        await git(ws.repo, ["read-tree", spec.base_sha], index);
+        await git(ws.repo, ["apply", "--cached", "--binary", prevFile], index);
+        const prevTree = await git(ws.repo, ["write-tree"], index);
+        ws.sinceDiff = await git(ws.repo, ["diff", prevTree, head]);
+      } catch {
+        ws.sinceDiff = undefined;
+      }
+    }
+  }
+  return head;
+}
+
+/** fetchPull fetches the base and head commits of a pull request. */
+async function fetchPull(spec: Spec, ws: Workspace): Promise<void> {
+  await git(ws.repo, [
+    "fetch",
+    "--quiet",
+    "--filter=blob:none",
+    "origin",
+    spec.base_sha,
+    spec.head_sha,
+  ]);
+  // A force-push can remove the previous head; the round is then a full
+  // review. The diff needs the blobs of the previous head, so it runs
+  // while the token is still set.
+  const prev = spec.previous_head_sha;
+  if (prev && prev !== spec.head_sha) {
+    const reachable = await git(ws.repo, [
+      "fetch",
+      "--quiet",
+      "--filter=blob:none",
+      "origin",
+      prev,
+    ])
+      .then(() =>
+        git(ws.repo, ["merge-base", "--is-ancestor", prev, spec.head_sha]),
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    if (reachable)
+      ws.sinceDiff = await git(ws.repo, ["diff", prev, spec.head_sha]);
+  }
+  await git(ws.repo, [
+    "worktree",
+    "add",
+    "--quiet",
+    "--detach",
+    ws.head,
+    spec.head_sha,
+  ]);
+  await git(ws.repo, [
+    "worktree",
+    "add",
+    "--quiet",
+    "--detach",
+    ws.base,
+    spec.base_sha,
+  ]);
+}
+
 /**
  * prepare clones the repository with the narrowed token (blobless), fetches
  * the base and head commits, creates the head and base worktrees and removes
- * the token from the git configuration (§8.3).
+ * the token from the git configuration (§8.3). An early review builds the
+ * head from the base and its patch (issue #40).
  */
-export async function prepare(spec: Spec, root: string): Promise<Workspace> {
+export async function prepare(
+  spec: Spec,
+  root: string,
+  patches?: Patches,
+): Promise<Workspace> {
   const ws: Workspace = {
     root,
     repo: join(root, "repo"),
@@ -44,7 +181,9 @@ export async function prepare(spec: Spec, root: string): Promise<Workspace> {
     base: join(root, "base"),
   };
   mkdirSync(ws.repo, { recursive: true });
-  const auth = `Authorization: Basic ${Buffer.from(`x-access-token:${spec.repository.token ?? ""}`).toString("base64")}`;
+  const auth = `Authorization: Basic ${Buffer.from(
+    `x-access-token:${spec.repository.token ?? ""}`,
+  ).toString("base64")}`;
   await git(ws.repo, ["init", "--quiet"]);
   await git(ws.repo, ["remote", "add", "origin", spec.repository.clone_url]);
   await git(ws.repo, ["config", "http.extraHeader", auth]);
@@ -55,52 +194,27 @@ export async function prepare(spec: Spec, root: string): Promise<Workspace> {
     "blob:none",
   ]);
   try {
-    await git(ws.repo, [
-      "fetch",
-      "--quiet",
-      "--filter=blob:none",
-      "origin",
-      spec.base_sha,
-      spec.head_sha,
-    ]);
-    // A force-push can remove the previous head; the round is then a full
-    // review. The diff needs the blobs of the previous head, so it runs
-    // while the token is still set.
-    const prev = spec.previous_head_sha;
-    if (prev && prev !== spec.head_sha) {
-      const reachable = await git(ws.repo, [
+    if (spec.early_review) {
+      if (!patches) throw new Error("early review: no patch source");
+      await git(ws.repo, [
         "fetch",
         "--quiet",
         "--filter=blob:none",
         "origin",
-        prev,
-      ])
-        .then(() =>
-          git(ws.repo, ["merge-base", "--is-ancestor", prev, spec.head_sha]),
-        )
-        .then(
-          () => true,
-          () => false,
-        );
-      if (reachable)
-        ws.sinceDiff = await git(ws.repo, ["diff", prev, spec.head_sha]);
-    }
-    await git(ws.repo, [
-      "worktree",
-      "add",
-      "--quiet",
-      "--detach",
-      ws.head,
-      spec.head_sha,
-    ]);
-    await git(ws.repo, [
-      "worktree",
-      "add",
-      "--quiet",
-      "--detach",
-      ws.base,
-      spec.base_sha,
-    ]);
+        spec.base_sha,
+      ]);
+      for (const dir of [ws.head, ws.base])
+        await git(ws.repo, [
+          "worktree",
+          "add",
+          "--quiet",
+          "--detach",
+          dir,
+          spec.base_sha,
+        ]);
+      // The rest of the run reads the head commit as for a pull request.
+      spec.head_sha = await buildEarlyHead(spec, ws, patches);
+    } else await fetchPull(spec, ws);
   } finally {
     await git(ws.repo, ["config", "--unset-all", "http.extraHeader"]).catch(
       () => undefined,

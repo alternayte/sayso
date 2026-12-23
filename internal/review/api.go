@@ -128,8 +128,11 @@ type FixBody struct {
 
 type RoundBody struct {
 	RoundSummary
-	Repository  string              `json:"repository"`
-	Number      int                 `json:"number"`
+	Repository string `json:"repository"`
+	Number     int    `json:"number" doc:"0 for an early review that Sayso has not posted"`
+	// EarlyTitle is the title of the early review of the round, when the
+	// round has no pull request yet.
+	EarlyTitle  string              `json:"early_title,omitempty"`
 	Mode        string              `json:"mode"`
 	Assessment  *runner.Assessment  `json:"assessment,omitempty"`
 	Preview     *publish.Preview    `json:"preview,omitempty" doc:"What Sayso posts, rendered as Markdown; shadow mode posts nothing"`
@@ -237,7 +240,7 @@ func (a *API) Register(api huma.API, view, edit map[string]any, actor func(conte
 				lr.id::text, lr.head_sha, lr.trigger, lr.status, coalesce(lr.verdict, ''), coalesce(lr.risk, ''), lr.failure_reason, lr.created_at, lr.finished_at
 				FROM reviews rv JOIN repositories rp ON rp.id = rv.repository_id
 				LEFT JOIN LATERAL (SELECT * FROM rounds WHERE review_id = rv.id ORDER BY created_at DESC LIMIT 1) lr ON true
-				WHERE ($1 = '' OR lower(rp.full_name) = lower($1)) AND ($2 = '' OR rv.state = $2) AND (cardinality($3::text[]) = 0 OR lr.status = ANY($3))
+				WHERE rv.kind = 'pull' AND ($1 = '' OR lower(rp.full_name) = lower($1)) AND ($2 = '' OR rv.state = $2) AND (cardinality($3::text[]) = 0 OR lr.status = ANY($3))
 				ORDER BY coalesce(lr.created_at, rv.created_at) DESC LIMIT 200`, in.Repository, in.State, statuses)
 			if err != nil {
 				return nil, err
@@ -363,7 +366,7 @@ func (a *API) Register(api huma.API, view, edit map[string]any, actor func(conte
 			var reviewID uuid.UUID
 			var assessment, preview, config, skill, prompt, outcome, hyps []byte
 			var run *uuid.UUID
-			row := a.Pool.QueryRow(ctx, `SELECT `+roundCols+`, ro.review_id, rp.full_name, rv.pr_number, rp.mode, ro.assessment, ro.preview, ro.config_snapshot - 'spec', ro.skill_ref, ro.prompt_ref, ro.agent_run_id,
+			row := a.Pool.QueryRow(ctx, `SELECT `+roundCols+`, ro.review_id, rp.full_name, coalesce(rv.pr_number, 0), rp.mode, ro.assessment, ro.preview, ro.config_snapshot - 'spec', ro.skill_ref, ro.prompt_ref, ro.agent_run_id,
 				ro.ledger_outcome, ro.hypotheses
 				FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id JOIN repositories rp ON rp.id = rv.repository_id WHERE ro.id = $1`, id)
 			b.RoundSummary, err = scanRound(row, &reviewID, &b.Repository, &b.Number, &b.Mode, &assessment, &preview, &config, &skill, &prompt, &run, &outcome, &hyps)
@@ -386,6 +389,11 @@ func (a *API) Register(api huma.API, view, edit map[string]any, actor func(conte
 				_ = json.Unmarshal(skill, b.SkillRef)
 			}
 			b.Config, b.PromptRef = config, prompt
+			if b.Number == 0 {
+				if err := a.Pool.QueryRow(ctx, `SELECT title FROM early_reviews WHERE round_id = $1`, id).Scan(&b.EarlyTitle); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return nil, err
+				}
+			}
 			b.Hypotheses = []runner.Hypothesis{}
 			_ = json.Unmarshal(hyps, &b.Hypotheses)
 			b.StageTimes = []StageTime{}
@@ -463,9 +471,9 @@ func (a *API) Register(api huma.API, view, edit map[string]any, actor func(conte
 			if err != nil {
 				return nil, huma.Error404NotFound("round not found")
 			}
-			var status, wf, full string
-			err = a.Pool.QueryRow(ctx, `SELECT ro.status, rv.workflow_id, rp.full_name FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id
-				JOIN repositories rp ON rp.id = rv.repository_id WHERE ro.id = $1`, id).Scan(&status, &wf, &full)
+			var status, wf, full, kind string
+			err = a.Pool.QueryRow(ctx, `SELECT ro.status, rv.workflow_id, rp.full_name, rv.kind FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id
+				JOIN repositories rp ON rp.id = rv.repository_id WHERE ro.id = $1`, id).Scan(&status, &wf, &full, &kind)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil, huma.Error404NotFound("round not found")
 			}
@@ -476,6 +484,13 @@ func (a *API) Register(api huma.API, view, edit map[string]any, actor func(conte
 				return nil, huma.Error409Conflict("the round is " + status + "; only a queued or running round can be cancelled")
 			}
 			who := auth.UserFrom(ctx)
+			if kind == "early" {
+				var early uuid.UUID
+				if err := a.Pool.QueryRow(ctx, `SELECT id FROM early_reviews WHERE round_id = $1`, id).Scan(&early); err != nil {
+					return nil, err
+				}
+				return nil, (&ServiceAPI{API: a}).cancelEarly(ctx, early, who.Login)
+			}
 			if err := a.Temporal.SignalWorkflow(ctx, wf, "", signals.SignalCancelRound, signals.Signal{RoundID: id.String(), Actor: who.Login}); err != nil {
 				return nil, err
 			}

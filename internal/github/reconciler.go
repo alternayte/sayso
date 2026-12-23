@@ -160,9 +160,14 @@ func (a *ReconcileActivities) StartMissingRounds(ctx context.Context) (int, erro
 		if err != nil {
 			return n, fmt.Errorf("list pull requests of %s: %w", r.FullName, err)
 		}
+		waits, err := EarlyReviewsWait(ctx, a.Pool, r.ID)
+		if err != nil {
+			return n, err
+		}
 		for _, pr := range pulls {
 			activity.RecordHeartbeat(ctx, r.FullName)
-			if pr.Draft || strings.EqualFold(pr.User.Login, bot) {
+			// A draft whose webhook was lost can still match an early review.
+			if (pr.Draft && !waits) || strings.EqualFold(pr.User.Login, bot) {
 				continue
 			}
 			has, err := New(a.Pool).HasActiveRound(ctx, HasActiveRoundParams{RepositoryID: r.ID, PrNumber: int32(pr.Number), HeadSha: pr.Head.SHA})

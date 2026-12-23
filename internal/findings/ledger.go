@@ -107,6 +107,10 @@ type Input struct {
 	Block bool
 	// Threshold is the title similarity for a repeat (default 0.6).
 	Threshold float64
+	// SeqFloor is the highest finding number that the round must not use
+	// again: numbers that an early review of the same pull request took
+	// from its counter (issue #40).
+	SeqFloor int
 }
 
 // Reopened is a dismissed finding that the round reports again with new
@@ -131,6 +135,8 @@ type Outcome struct {
 	// repeated. They keep their status (issue #28).
 	Unchecked []uuid.UUID `json:",omitempty"`
 	Verdict   string
+	// MaxSeq is the highest finding number of the ledger after the round.
+	MaxSeq int `json:"-"`
 }
 
 const agent = "agent"
@@ -155,6 +161,7 @@ func Reconcile(ctx context.Context, tx pgx.Tx, in Input) (Outcome, error) {
 		byID[f.ID] = f
 		maxSeq = max(maxSeq, f.Seq)
 	}
+	maxSeq = max(maxSeq, in.SeqFloor)
 
 	checked := map[uuid.UUID]bool{}
 	wasOpen := []uuid.UUID{}
@@ -344,7 +351,7 @@ func Reconcile(ctx context.Context, tx pgx.Tx, in Input) (Outcome, error) {
 			open = append(open, f)
 		}
 	}
-	out.Verdict = Verdict(open)
+	out.Verdict, out.MaxSeq = Verdict(open), maxSeq
 	return out, nil
 }
 

@@ -91,9 +91,49 @@ func (a *API) Handler() http.Handler {
 	r.Use(a.auth)
 	// Artifact names hold slashes (tests/<path>), so this route is outside Huma.
 	r.Put("/artifacts/*", a.putArtifact)
+	r.Get("/patches/{name}", a.getPatch)
 	api := NewAPI(r)
 	a.register(api)
 	return r
+}
+
+// getPatch serves the patch of the early review of the run: head is its
+// own patch, previous the patch of the earlier attempt (issue #40).
+func (a *API) getPatch(w http.ResponseWriter, r *http.Request) {
+	run := runFrom(r.Context())
+	name := chi.URLParam(r, "name")
+	if run.RoundID == nil || (name != "head" && name != "previous") {
+		http.Error(w, "no patch", http.StatusNotFound)
+		return
+	}
+	q := `SELECT patch_store_id, patch_key FROM early_reviews WHERE round_id = $1`
+	if name == "previous" {
+		q = `SELECT p.patch_store_id, p.patch_key FROM early_reviews e JOIN early_reviews p ON p.id = e.previous_id WHERE e.round_id = $1`
+	}
+	var storeID *uuid.UUID
+	var key *string
+	err := a.Pool.QueryRow(r.Context(), q, *run.RoundID).Scan(&storeID, &key)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (storeID == nil || key == nil)) {
+		http.Error(w, "no patch", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "patch not read", http.StatusInternalServerError)
+		return
+	}
+	store, err := a.Stores.ByID(r.Context(), *storeID)
+	if err != nil {
+		http.Error(w, "patch not read", http.StatusInternalServerError)
+		return
+	}
+	rc, err := store.Get(r.Context(), *key)
+	if err != nil {
+		http.Error(w, "patch not read", http.StatusInternalServerError)
+		return
+	}
+	defer rc.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = io.Copy(w, rc)
 }
 
 func (a *API) putArtifact(w http.ResponseWriter, r *http.Request) {
