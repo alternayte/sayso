@@ -23,6 +23,7 @@ import (
 
 	"github.com/alternayte/sayso/internal/audit"
 	"github.com/alternayte/sayso/internal/auth"
+	"github.com/alternayte/sayso/internal/findings"
 	"github.com/alternayte/sayso/internal/review/signals"
 )
 
@@ -35,15 +36,24 @@ const EarlyWorkflowType = "EarlyReview"
 func earlyWorkflowID(id uuid.UUID) string { return "early/" + id.String() }
 
 type EarlyRequest struct {
-	Repository  string `json:"repository" doc:"owner/name"`
-	BaseSHA     string `json:"base_sha" pattern:"^[0-9a-f]{40}$" doc:"A commit that exists on GitHub"`
-	TreeSHA     string `json:"tree_sha" pattern:"^[0-9a-f]{40}$" doc:"The tree of the base plus the patch"`
-	Patch       []byte `json:"patch" doc:"The git patch from the base to the full change, base64. It can hold binary files. At most 10 MB."`
-	PatchSHA256 string `json:"patch_sha256" pattern:"^[0-9a-f]{64}$"`
-	Title       string `json:"title" minLength:"1" maxLength:"500" doc:"The agent reads it as data, in place of a pull request title"`
-	RunURL      string `json:"run_url,omitempty" maxLength:"2000" doc:"An http or https link to the run that asks"`
-	PreviousID  string `json:"previous_id,omitempty" doc:"The early review of an earlier attempt of the same run"`
-	PullRequest int    `json:"pull_request,omitempty" minimum:"1" doc:"The pull request that the patch will update"`
+	Repository  string          `json:"repository" doc:"owner/name"`
+	BaseSHA     string          `json:"base_sha" pattern:"^[0-9a-f]{40}$" doc:"A commit that exists on GitHub"`
+	TreeSHA     string          `json:"tree_sha" pattern:"^[0-9a-f]{40}$" doc:"The tree of the base plus the patch"`
+	Patch       []byte          `json:"patch" doc:"The git patch from the base to the full change, base64. It can hold binary files. At most 10 MB."`
+	PatchSHA256 string          `json:"patch_sha256" pattern:"^[0-9a-f]{64}$"`
+	Title       string          `json:"title" minLength:"1" maxLength:"500" doc:"The agent reads it as data, in place of a pull request title"`
+	RunURL      string          `json:"run_url,omitempty" maxLength:"2000" doc:"An http or https link to the run that asks"`
+	PreviousID  string          `json:"previous_id,omitempty" doc:"The early review of an earlier attempt of the same run"`
+	PullRequest int             `json:"pull_request,omitempty" minimum:"1" doc:"The pull request that the patch will update"`
+	Description string          `json:"description,omitempty" maxLength:"20000" doc:"The goal and the requirements of the change. The agent reads it as data, in place of a pull request description"`
+	Answers     []AnswerRequest `json:"answers,omitempty" maxItems:"50" doc:"Answers that contest findings of previous_id or of the pull request. The ledger stage checks each one against the code"`
+}
+
+// AnswerRequest contests one open finding with a reason and code lines.
+type AnswerRequest struct {
+	Finding   string              `json:"finding" pattern:"^S-[0-9]+$"`
+	Reason    string              `json:"reason" minLength:"1" maxLength:"4000"`
+	Citations []findings.Citation `json:"citations" minItems:"1" maxItems:"10"`
 }
 
 type EarlyCreated struct {
@@ -92,7 +102,13 @@ func safeURL(s string) bool {
 }
 
 func requestHash(in EarlyRequest) string {
-	b, _ := json.Marshal([]any{strings.ToLower(in.Repository), in.BaseSHA, in.TreeSHA, in.PatchSHA256, in.Title, in.RunURL, in.PreviousID, in.PullRequest})
+	parts := []any{strings.ToLower(in.Repository), in.BaseSHA, in.TreeSHA, in.PatchSHA256, in.Title, in.RunURL, in.PreviousID, in.PullRequest}
+	// A request without the newer fields keeps its hash, so a retry over an
+	// upgrade finds its early review.
+	if in.Description != "" || len(in.Answers) > 0 {
+		parts = append(parts, in.Description, in.Answers)
+	}
+	b, _ := json.Marshal(parts)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
@@ -189,6 +205,9 @@ func (a *ServiceAPI) createEarly(ctx context.Context, key string, in EarlyReques
 	}
 	if in.RunURL != "" && !safeURL(in.RunURL) {
 		return EarlyCreated{}, huma.Error422UnprocessableEntity("run_url must be an http or https link")
+	}
+	if len(in.Answers) > 0 && in.PreviousID == "" && in.PullRequest == 0 {
+		return EarlyCreated{}, huma.Error422UnprocessableEntity("answers need previous_id or pull_request: they contest findings of an earlier review")
 	}
 	if a.Activities == nil {
 		return EarlyCreated{}, huma.Error503ServiceUnavailable("early reviews need the worker configuration")
@@ -292,10 +311,10 @@ func (a *ServiceAPI) createEarly(ctx context.Context, key string, in EarlyReques
 			prevID = &previous.ID
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO early_reviews (id, repository_id, review_id, round_id, idempotency_key, request_sha256, base_sha, tree_sha, patch_sha256,
-			patch_bytes, patch_store_id, patch_key, title, run_url, previous_id, pr_number, pull_review_id, requested_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) ON CONFLICT (idempotency_key) DO NOTHING`,
+			patch_bytes, patch_store_id, patch_key, title, run_url, previous_id, pr_number, pull_review_id, requested_by, description)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) ON CONFLICT (idempotency_key) DO NOTHING`,
 			id, repoID, reviewID, roundID, key, hash, in.BaseSHA, in.TreeSHA, in.PatchSHA256, len(in.Patch), storeID, patchKey, in.Title, in.RunURL, prevID, prNumber,
-			pullReview, actor.Login)
+			pullReview, actor.Login, in.Description)
 		if err != nil {
 			return err
 		}
@@ -306,11 +325,16 @@ func (a *ServiceAPI) createEarly(ctx context.Context, key string, in EarlyReques
 			// The new ledger starts as a copy, so the early review never
 			// changes the ledger of the pull request before Sayso posts it.
 			if _, err := tx.Exec(ctx, `INSERT INTO findings (id, review_id, fingerprint, seq, severity, category, title, body, path, start_line, end_line, commit_sha,
-				evidence, suggestion, status, blocking, challenge, previous_id, first_round_id, last_round_id, pre_existing, source_id)
+				evidence, suggestion, status, blocking, challenge, previous_id, first_round_id, last_round_id, pre_existing, source_id, answer)
 				SELECT gen_random_uuid(), $1, fingerprint, seq, severity, category, title, body, path, start_line, end_line, commit_sha,
-				evidence, suggestion, status, blocking, challenge, NULL, first_round_id, last_round_id, pre_existing, id
+				evidence, suggestion, status, blocking, challenge, NULL, first_round_id, last_round_id, pre_existing, id, answer
 				FROM findings WHERE review_id = $2`, reviewID, *source); err != nil {
 				return err
+			}
+			for _, x := range in.Answers {
+				if err := findings.SetAnswer(ctx, tx, reviewID, x.Finding, findings.Answer{By: actor.Login, Reason: x.Reason, Citations: x.Citations}); err != nil {
+					return err
+				}
 			}
 		}
 		return audit.Write(ctx, tx, actor, "early_review.request", full, map[string]any{"id": id.String(), "title": in.Title, "pull_request": in.PullRequest})
@@ -395,7 +419,7 @@ func (a *ServiceAPI) cancelEarly(ctx context.Context, id uuid.UUID, by string) e
 func (a *ServiceAPI) RegisterEarly(api huma.API, service, view, edit map[string]any) {
 	tags := []string{"early reviews"}
 	huma.Register(api, huma.Operation{OperationID: "create-early-review", Method: http.MethodPost, Path: "/service/early-reviews", Tags: tags, Metadata: service,
-		DefaultStatus: http.StatusAccepted, MaxBodyBytes: MaxPatchBytes*4/3 + 64<<10,
+		DefaultStatus: http.StatusAccepted, MaxBodyBytes: MaxPatchBytes*4/3 + 1<<20, BodyReadTimeout: 2 * time.Minute,
 		Summary: "Request an early review", Description: "Reviews a patch before its pull request exists. One Idempotency-Key gives one early review."},
 		func(ctx context.Context, in *struct {
 			IdempotencyKey string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"200"`
@@ -415,6 +439,26 @@ func (a *ServiceAPI) RegisterEarly(api huma.API, service, view, edit map[string]
 			}
 			out, err := a.earlyResult(ctx, id)
 			return &struct{ Body EarlyResult }{out}, err
+		})
+	huma.Register(api, huma.Operation{OperationID: "cancel-service-early-review", Method: http.MethodPost, Path: "/service/early-reviews/{id}/cancel", Tags: tags, Metadata: service,
+		DefaultStatus: http.StatusAccepted,
+		Summary:       "Cancel an early review", Description: "Stops a queued or running early review that this key requested. An early review that ended gives 409."},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id" format:"uuid"`
+		}) (*struct{}, error) {
+			id, err := uuid.Parse(in.ID)
+			if err != nil {
+				return nil, huma.Error404NotFound("early review not found")
+			}
+			e, err := a.early(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			who := auth.ActorFrom(ctx).Login
+			if e.RequestedBy != who {
+				return nil, huma.Error403Forbidden("this service key did not request the early review")
+			}
+			return nil, a.cancelEarly(ctx, id, who)
 		})
 	huma.Register(api, huma.Operation{OperationID: "list-early-reviews", Method: http.MethodGet, Path: "/early-reviews", Tags: tags, Metadata: view},
 		func(ctx context.Context, in *struct {

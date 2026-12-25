@@ -1,6 +1,7 @@
 package review
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,10 +26,13 @@ type ServiceAPI struct {
 	Version string
 	// BaseURL is SAYSO_BASE_URL, for the links to round pages.
 	BaseURL string
+	// AppSlug returns the slug of the GitHub App, or an empty text before setup.
+	AppSlug func(context.Context) string
 }
 
 type ConnectionBody struct {
 	Version    string `json:"version" doc:"The version of the running Sayso binary"`
+	AppSlug    string `json:"app_slug,omitempty" doc:"The slug of the GitHub App of this Sayso"`
 	Repository string `json:"repository,omitempty"`
 	Mode       string `json:"mode,omitempty" enum:"off,shadow,comment,gate"`
 }
@@ -58,20 +62,29 @@ type ServiceFinding struct {
 	EndLine     int              `json:"end_line"`
 	Title       string           `json:"title"`
 	Body        string           `json:"body"`
+	Answer      *ServiceAnswer   `json:"answer,omitempty" doc:"The decision on the answer that contested the finding, when the round is done"`
+}
+
+type ServiceAnswer struct {
+	Outcome string `json:"outcome" enum:"withdrawn,kept"`
+	Reason  string `json:"reason"`
 }
 
 // ServiceResult is the review result of one head, or of one early review.
 type ServiceResult struct {
-	Status   string           `json:"status" enum:"none,queued,running,publishing,done,failed,cancelled,budget_exceeded,skipped" doc:"none when the head has no round yet"`
-	Reason   string           `json:"reason,omitempty" doc:"Why the round failed, was cancelled or was skipped"`
-	WaitsFor string           `json:"waits_for,omitempty" doc:"What a queued round waits for"`
-	Mode     string           `json:"mode" enum:"off,shadow,comment,gate" doc:"A blocking verdict fails the check only in gate"`
-	Verdict  string           `json:"verdict,omitempty" enum:"blocking,changes_suggested,looks_good"`
-	Risk     string           `json:"risk,omitempty" enum:"low,medium,high,critical"`
-	Override *OverrideBody    `json:"override" doc:"A maintainer used /sayso override: the check is success whatever the verdict"`
-	RoundID  string           `json:"round_id,omitempty"`
-	RoundURL string           `json:"round_url,omitempty"`
-	Findings []ServiceFinding `json:"findings" doc:"The open findings of the ledger and the findings that this round closed"`
+	Status   string        `json:"status" enum:"none,queued,running,publishing,done,failed,cancelled,budget_exceeded,skipped" doc:"none when the head has no round yet"`
+	Reason   string        `json:"reason,omitempty" doc:"Why the round failed, was cancelled or was skipped"`
+	WaitsFor string        `json:"waits_for,omitempty" doc:"What a queued round waits for"`
+	Mode     string        `json:"mode" enum:"off,shadow,comment,gate" doc:"A blocking verdict fails the check only in gate"`
+	Verdict  string        `json:"verdict,omitempty" enum:"blocking,changes_suggested,looks_good"`
+	Risk     string        `json:"risk,omitempty" enum:"low,medium,high,critical"`
+	Override *OverrideBody `json:"override" doc:"A maintainer used /sayso override: the check is success whatever the verdict"`
+	RoundID  string        `json:"round_id,omitempty"`
+	RoundURL string        `json:"round_url,omitempty"`
+	// BlockedBy names the rule that a person can lift to get a round.
+	BlockedBy string           `json:"blocked_by,omitempty" enum:"skip_label,paused,draft,budget" doc:"Why the head has no round, with status none or skipped"`
+	CostUSD   float64          `json:"cost_usd" doc:"The model cost of the round in USD"`
+	Findings  []ServiceFinding `json:"findings" doc:"The open findings of the ledger and the findings that this round closed"`
 }
 
 func serviceFinding(f findings.Finding) ServiceFinding {
@@ -84,6 +97,20 @@ func serviceFinding(f findings.Finding) ServiceFinding {
 		Path: f.Path, StartLine: f.StartLine, EndLine: f.EndLine, Title: f.Title, Body: f.Body}
 }
 
+// serviceAnswer is the decision on an answer after a finished round. A
+// round that did not check an open finding keeps it.
+func serviceAnswer(f findings.Finding) *ServiceAnswer {
+	switch {
+	case f.Answer == nil:
+		return nil
+	case f.Answer.Outcome != "":
+		return &ServiceAnswer{Outcome: f.Answer.Outcome, Reason: f.Answer.Decision}
+	case f.Status == findings.StatusOpen:
+		return &ServiceAnswer{Outcome: findings.AnswerKept, Reason: "The round did not check this answer."}
+	}
+	return nil
+}
+
 // roundResult builds the result of a round: its state, and the ledger of
 // its review as this round left it. The ledger has each open finding,
 // also one that the round did not check, and each finding that the round
@@ -92,8 +119,9 @@ func (a *ServiceAPI) roundResult(ctx context.Context, roundID uuid.UUID, mode st
 	out := ServiceResult{Mode: mode, RoundID: roundID.String(), RoundURL: strings.TrimRight(a.BaseURL, "/") + "/rounds/" + roundID.String(), Findings: []ServiceFinding{}}
 	var reviewID uuid.UUID
 	var override []byte
-	if err := a.Pool.QueryRow(ctx, `SELECT review_id, status, failure_reason, waits_for, coalesce(verdict, ''), coalesce(risk, ''), override FROM rounds WHERE id = $1`, roundID).
-		Scan(&reviewID, &out.Status, &out.Reason, &out.WaitsFor, &out.Verdict, &out.Risk, &override); err != nil {
+	if err := a.Pool.QueryRow(ctx, `SELECT review_id, status, failure_reason, waits_for, coalesce(verdict, ''), coalesce(risk, ''), override,
+		(SELECT coalesce(sum(cost_usd), 0)::float8 FROM agent_runs WHERE round_id = rounds.id) FROM rounds WHERE id = $1`, roundID).
+		Scan(&reviewID, &out.Status, &out.Reason, &out.WaitsFor, &out.Verdict, &out.Risk, &override, &out.CostUSD); err != nil {
 		return out, err
 	}
 	if len(override) > 0 && string(override) != "null" {
@@ -157,7 +185,11 @@ func (a *ServiceAPI) roundResult(ctx context.Context, roundID uuid.UUID, mode st
 				f.Blocking = st.status == findings.StatusOpen && out.Verdict == findings.VerdictBlocking && !f.PreExisting &&
 					findings.Blocking(f.Severity, f.Evidence.Kind, f.Challenge, true)
 			}
-			out.Findings = append(out.Findings, serviceFinding(f))
+			sf := serviceFinding(f)
+			if out.Status == "done" {
+				sf.Answer = serviceAnswer(f)
+			}
+			out.Findings = append(out.Findings, sf)
 		}
 		return nil
 	})
@@ -200,6 +232,9 @@ func (a *ServiceAPI) Register(api huma.API, service map[string]any) {
 			Repository string `query:"repository" doc:"owner/name"`
 		}) (*struct{ Body ConnectionBody }, error) {
 			out := ConnectionBody{Version: a.Version}
+			if a.AppSlug != nil {
+				out.AppSlug = a.AppSlug(ctx)
+			}
 			if in.Repository != "" {
 				mode, err := a.repositoryMode(ctx, in.Repository)
 				if err != nil {
@@ -223,16 +258,40 @@ func (a *ServiceAPI) Register(api huma.API, service map[string]any) {
 			if err != nil {
 				return nil, err
 			}
-			var roundID uuid.UUID
-			err = a.Pool.QueryRow(ctx, `SELECT ro.id FROM rounds ro JOIN reviews rv ON rv.id = ro.review_id JOIN repositories rp ON rp.id = rv.repository_id
-				WHERE lower(rp.full_name) = lower($1) AND rv.pr_number = $2 AND ro.head_sha = $3 ORDER BY ro.created_at DESC LIMIT 1`, full, in.Number, in.SHA).Scan(&roundID)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return &struct{ Body ServiceResult }{ServiceResult{Status: "none", Reason: "this head has no round yet", Mode: mode, Findings: []ServiceFinding{}}}, nil
-			}
-			if err != nil {
-				return nil, err
-			}
-			r, err := a.roundResult(ctx, roundID, mode)
+			r, err := a.headResult(ctx, full, mode, in.Number, in.SHA)
 			return &struct{ Body ServiceResult }{r}, err
 		})
+}
+
+// headResult is the result of the newest round of a head. An early review
+// that the head waits for is its round until Sayso posts it.
+func (a *ServiceAPI) headResult(ctx context.Context, full, mode string, number int, sha string) (ServiceResult, error) {
+	var roundID, claimed *uuid.UUID
+	var blockedBy, blockedReason string
+	err := a.Pool.QueryRow(ctx, `SELECT
+			(SELECT id FROM rounds WHERE review_id = rv.id AND head_sha = $3 ORDER BY created_at DESC LIMIT 1),
+			(SELECT e.round_id FROM early_reviews e JOIN rounds ro ON ro.id = e.round_id WHERE e.claim_review_id = rv.id AND e.claim_head_sha = $3 AND e.posted_at IS NULL
+				AND ro.status IN ('queued', 'running', 'publishing', 'done') LIMIT 1),
+			CASE WHEN rv.blocked_head = $3 THEN rv.blocked_by ELSE '' END, CASE WHEN rv.blocked_head = $3 THEN rv.blocked_reason ELSE '' END
+		FROM reviews rv JOIN repositories rp ON rp.id = rv.repository_id WHERE lower(rp.full_name) = lower($1) AND rv.pr_number = $2`, full, number, sha).
+		Scan(&roundID, &claimed, &blockedBy, &blockedReason)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return ServiceResult{}, err
+	}
+	switch {
+	case claimed != nil:
+		r, err := a.roundResult(ctx, *claimed, mode)
+		if r.Status == "done" {
+			// The result gets its final finding numbers with the post.
+			r.Status, r.Verdict, r.Findings = "publishing", "", []ServiceFinding{}
+		}
+		return r, err
+	case roundID != nil:
+		r, err := a.roundResult(ctx, *roundID, mode)
+		if r.Status == "skipped" {
+			r.BlockedBy = blockedBy
+		}
+		return r, err
+	}
+	return ServiceResult{Status: "none", Reason: cmp.Or(blockedReason, "this head has no round yet"), BlockedBy: blockedBy, Mode: mode, Findings: []ServiceFinding{}}, nil
 }

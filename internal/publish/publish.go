@@ -511,7 +511,7 @@ func (p *Publisher) Publish(ctx context.Context, roundID uuid.UUID) (Preview, er
 		return pv, err
 	}
 	if shadow {
-		return pv, nil
+		return pv, p.markPublished(ctx, roundID)
 	}
 
 	// 1. The review with the inline comments, once per round.
@@ -542,8 +542,17 @@ func (p *Publisher) Publish(ctx context.Context, roundID uuid.UUID) (Preview, er
 		return pv, err
 	}
 	raw, _ = json.Marshal(pv)
-	_, err = p.Pool.Exec(ctx, `UPDATE rounds SET preview = $2 WHERE id = $1`, roundID, raw)
-	return pv, err
+	if _, err = p.Pool.Exec(ctx, `UPDATE rounds SET preview = $2 WHERE id = $1`, roundID, raw); err != nil {
+		return pv, err
+	}
+	return pv, p.markPublished(ctx, roundID)
+}
+
+// markPublished ends the post of an early review. Without it the
+// reconciler starts the post again.
+func (p *Publisher) markPublished(ctx context.Context, roundID uuid.UUID) error {
+	_, err := p.Pool.Exec(ctx, `UPDATE early_reviews SET published_at = now() WHERE round_id = $1 AND posted_at IS NOT NULL AND published_at IS NULL`, roundID)
+	return err
 }
 
 // markerID reads the last finding marker: Sayso writes it at the end, after

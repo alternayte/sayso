@@ -18,6 +18,8 @@ Send the key in the `Authorization` header to the API at `SAYSO_BASE_URL`. The r
 Authorization: Bearer sayso_sk_...
 ```
 
+Each release holds `service.openapi.json`, the OpenAPI document of the operations on this page. Compare your client with it.
+
 A key can call only the operations on this page. Every other operation gets 403. This includes each operation that changes a setting, a mode, a finding or a round.
 
 ## Test the connection
@@ -27,10 +29,10 @@ GET /api/v1/service/connection?repository=acme/payments
 ```
 
 ```json
-{ "version": "0.5.0", "repository": "acme/payments", "mode": "comment" }
+{ "version": "0.6.0", "app_slug": "sayso-acme", "repository": "acme/payments", "mode": "comment" }
 ```
 
-`version` is the version of the running binary, the same text as `sayso version`. The `repository` parameter is optional. A repository that Sayso does not know gives 404: install the GitHub App on it.
+`version` is the version of the running binary, the same text as `sayso version`. Sayso refuses a request with a field that its version does not know, so read the version before you send a newer field. `app_slug` is the GitHub App that posts the reviews. The `repository` parameter is optional. A repository that Sayso does not know gives 404: install the GitHub App on it.
 
 ## Read the result of a head
 
@@ -42,8 +44,10 @@ The result is the newest round on that head:
 
 | Field | Meaning |
 |---|---|
-| `status` | `none` when the head has no round yet. Otherwise the round status: `queued`, `running`, `publishing`, `done`, `failed`, `cancelled`, `budget_exceeded` or `skipped`. |
+| `status` | `none` when the head has no round yet. A head that waits for a running early review has the status of that review. Otherwise the round status: `queued`, `running`, `publishing`, `done`, `failed`, `cancelled`, `budget_exceeded` or `skipped`. |
 | `reason` | Why the round failed, was cancelled or was skipped. |
+| `blocked_by` | With status `none` or `skipped`: the rule that stops the round. `skip_label` is the `sayso:skip` label, `paused` is `/sayso pause`, `draft` is a draft pull request, and `budget` is a spent monthly budget. `reason` holds the same as a sentence. |
+| `cost_usd` | The model cost of the round in USD. |
 | `waits_for` | What a queued round waits for: the debounce, a fix or reply run, or an agent run slot. |
 | `mode` | The mode of the repository. A blocking verdict fails the check only in `gate`. |
 | `verdict` | `blocking`, `changes_suggested` or `looks_good`, when the round is done. |
@@ -53,6 +57,8 @@ The result is the newest round on that head:
 | `findings` | Each open finding of the ledger, also one that this round did not check, and each finding that this round closed. |
 
 Each finding has `id` (`S-<n>`), `status`, `severity`, `category`, `blocking`, `pre_existing`, `evidence` (`kind`, `detail`, `test_path`), `challenge` (`outcome`, `reason`), `path`, `start_line`, `end_line`, `title` and `body`.
+
+A finding that an answer contested has `answer` when the round is done: `outcome` is `withdrawn` or `kept`, and `reason` says what the code shows.
 
 The challenge outcome is `not_challenged` when the challenge stage did not check the finding: a finding below `challenge_min_severity`, or a repeat of a ledger entry.
 
@@ -77,7 +83,15 @@ Idempotency-Key: <run id>/<attempt>
   "title": "Split keeps the remainder",
   "run_url": "https://factoree.example.test/runs/<id>",
   "previous_id": "<early review id>",
-  "pull_request": 42
+  "pull_request": 42,
+  "description": "Goal: Split keeps the remainder.\n\nRequirements:\n- The parts add up to the total.",
+  "answers": [
+    {
+      "finding": "S-3",
+      "reason": "The caller checks the total before it calls Split.",
+      "citations": [{ "path": "pay/charge.go", "line": 41 }]
+    }
+  ]
 }
 ```
 
@@ -93,6 +107,17 @@ Sayso answers `202` with `{ "id": "...", "status": "queued" }`.
 | `run_url` | Optional. An `http` or `https` link to the run that asks. The Early reviews page shows it. |
 | `previous_id` | Optional. The early review of an earlier attempt. The new one starts with its ledger, and the IDs (`S-<n>`) stay the same. The plan stage focuses on the change from the earlier patch. |
 | `pull_request` | Optional. The pull request that the patch will update. The early review starts with its ledger, including what people dismissed, and takes new IDs from its counter. |
+| `description` | Optional. The goal and the requirements of the change, at most 20,000 characters. The agent reads it as data, in place of a pull request description. The round page shows it. |
+| `answers` | Optional. Answers that contest findings of `previous_id` or of the pull request. |
+
+### Contest a finding
+
+An answer names one open finding, with a reason and 1 to 10 code lines. The answer is a claim. The ledger stage reads the code lines and decides:
+
+- `withdrawn`: the code shows that the finding is wrong. A later round raises it again only with new test evidence.
+- `kept`: the finding stands. This is also the outcome when the round did not check the answer.
+
+A finding takes one answer. Sayso ignores an answer on a finding that is not open or that has a decided answer. A request with `answers` needs `previous_id` or `pull_request`.
 
 The same `Idempotency-Key` with the same content returns the same early review and starts nothing. The same key with other content gets 409.
 
@@ -112,6 +137,14 @@ GET /api/v1/service/early-reviews/<id>
 
 The result has the fields of the result of a head, and also `posted`: the pull request and the head where Sayso posted it, or `null`. A failed, cancelled or over-budget early review has its `reason` and no verdict.
 
+### Cancel an early review
+
+```http
+POST /api/v1/service/early-reviews/<id>/cancel
+```
+
+Sayso answers `202`. A key can cancel only an early review that it requested. An early review that ended gives 409.
+
 ### On the pull request
 
 When a pull request opens or gets a new head, Sayso compares its merge base and the tree of its head with the finished early reviews of the repository. When both match:
@@ -124,5 +157,7 @@ When a pull request opens or gets a new head, Sayso compares its merge base and 
 - `/sayso review` and a check rerun start a new round.
 
 When the pull request opens while its early review still runs, the check run shows the early review in progress, and Sayso posts the result when it ends. When the early review fails, is cancelled or spends its budget, the head gets a normal round. A draft gets no normal round: its check shows why the early review ended.
+
+When GitHub does not accept a part of the post, the reconciler starts the post again until GitHub has every part.
 
 Maintainers see each early review on the **Early reviews** page and can cancel a queued or running one.

@@ -39,19 +39,21 @@ type Finding struct {
 	// PreExisting is a bug at the base commit that the pull request did not
 	// introduce. It never blocks.
 	PreExisting bool
+	// Answer contests the finding, with the decision of a round on it.
+	Answer *Answer
 }
 
 // Label is the ID that people see: S-<seq>.
 func (f Finding) Label() string { return "S-" + strconv.Itoa(f.Seq) }
 
 const columns = `id, review_id, seq, severity, category, title, body, path, start_line, end_line, commit_sha, evidence, suggestion, status,
-	blocking, challenge, previous_id, thread_node_id, comment_id, first_round_id, last_round_id, pre_existing`
+	blocking, challenge, previous_id, thread_node_id, comment_id, first_round_id, last_round_id, pre_existing, answer`
 
 func scan(row pgx.Row) (Finding, error) {
 	var f Finding
-	var ev, ch []byte
+	var ev, ch, answer []byte
 	err := row.Scan(&f.ID, &f.ReviewID, &f.Seq, &f.Severity, &f.Category, &f.Title, &f.Body, &f.Path, &f.StartLine, &f.EndLine, &f.CommitSHA,
-		&ev, &f.Suggestion, &f.Status, &f.Blocking, &ch, &f.PreviousID, &f.ThreadNodeID, &f.CommentID, &f.FirstRoundID, &f.LastRoundID, &f.PreExisting)
+		&ev, &f.Suggestion, &f.Status, &f.Blocking, &ch, &f.PreviousID, &f.ThreadNodeID, &f.CommentID, &f.FirstRoundID, &f.LastRoundID, &f.PreExisting, &answer)
 	if err != nil {
 		return f, err
 	}
@@ -59,6 +61,10 @@ func scan(row pgx.Row) (Finding, error) {
 	if len(ch) > 0 && string(ch) != "null" {
 		f.Challenge = &runner.Challenge{}
 		_ = json.Unmarshal(ch, f.Challenge)
+	}
+	if len(answer) > 0 && string(answer) != "null" {
+		f.Answer = &Answer{}
+		_ = json.Unmarshal(answer, f.Answer)
 	}
 	return f, nil
 }
@@ -190,6 +196,9 @@ func Reconcile(ctx context.Context, tx pgx.Tx, in Input) (Outcome, error) {
 			if err := Event(ctx, tx, f.ID, round, agent, "still_open", u.Reason); err != nil {
 				return out, err
 			}
+			if err := decide(ctx, tx, f, AnswerKept, u.Reason); err != nil {
+				return out, err
+			}
 		case StatusFixed:
 			if err := SetStatus(ctx, tx, f.ID, round, StatusFixed, "fixed", agent, u.Reason); err != nil {
 				return out, err
@@ -198,6 +207,9 @@ func Reconcile(ctx context.Context, tx pgx.Tx, in Input) (Outcome, error) {
 			out.Fixed = append(out.Fixed, f.ID)
 		case StatusWithdrawn:
 			if err := SetStatus(ctx, tx, f.ID, round, StatusWithdrawn, "withdrawn", agent, u.Reason); err != nil {
+				return out, err
+			}
+			if err := decide(ctx, tx, f, AnswerWithdrawn, u.Reason); err != nil {
 				return out, err
 			}
 			f.Status, f.Blocking = StatusWithdrawn, false
@@ -255,6 +267,17 @@ func Reconcile(ctx context.Context, tx pgx.Tx, in Input) (Outcome, error) {
 		}
 		blocking := Blocking(c.Severity, c.Evidence.Kind, c.Challenge, in.Block) && !c.PreExisting
 		target := match(ledger, c, in.Threshold)
+		// A repeat of a finding that an answer withdrew needs new test
+		// evidence, as a repeat of a dismissed one does. Without this rule
+		// the sweep raises again what the ledger stage took back.
+		answered := target != nil && target.Status == StatusWithdrawn && target.Answer != nil && target.Answer.Outcome == AnswerWithdrawn
+		if answered && (c.Evidence.Kind != "test" || target.Evidence.Kind == "test") {
+			if err := Event(ctx, tx, target.ID, round, agent, "suppressed", "repeat of a finding that an answer withdrew"); err != nil {
+				return out, err
+			}
+			out.Suppressed = append(out.Suppressed, target.ID)
+			continue
+		}
 		if target == nil {
 			f, err := insert(c, StatusOpen, blocking, nil)
 			if err != nil {

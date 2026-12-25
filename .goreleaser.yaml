@@ -9,7 +9,7 @@ before:
     - sh -c "cd ui && bun install --frozen-lockfile && bunx vite build"
     - rm -rf tmp/release
     - mkdir -p tmp/release
-    - cp deploy/compose/compose.yaml deploy/compose/.env.example tmp/release/
+    - cp deploy/compose/compose.yaml deploy/compose/.env.example schemas/service.openapi.json tmp/release/
     - sh -c 'docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src alpine/helm:3.19.0 package deploy/helm/sayso --destination tmp/release --version "{{ .Version }}" --app-version "{{ .Version }}"'
 
 builds:

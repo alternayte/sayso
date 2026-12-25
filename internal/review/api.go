@@ -132,22 +132,24 @@ type RoundBody struct {
 	Number     int    `json:"number" doc:"0 for an early review that Sayso has not posted"`
 	// EarlyTitle is the title of the early review of the round, when the
 	// round has no pull request yet.
-	EarlyTitle  string              `json:"early_title,omitempty"`
-	Mode        string              `json:"mode"`
-	Assessment  *runner.Assessment  `json:"assessment,omitempty"`
-	Preview     *publish.Preview    `json:"preview,omitempty" doc:"What Sayso posts, rendered as Markdown; shadow mode posts nothing"`
-	Config      json.RawMessage     `json:"config,omitempty"`
-	SkillRef    *runner.SkillRef    `json:"skill_ref,omitempty"`
-	PromptRef   json.RawMessage     `json:"prompt_ref,omitempty"`
-	AgentRunID  string              `json:"agent_run_id,omitempty"`
-	Findings    []FindingBody       `json:"findings"`
-	CanCancel   bool                `json:"can_cancel"`
-	TemporalURL string              `json:"temporal_url,omitempty"`
-	Signals     []SignalBody        `json:"signals"`
-	Steering    *SteeringNote       `json:"steering_review,omitempty"`
-	Unchecked   []string            `json:"unchecked,omitempty" doc:"Open findings that the round did not check; they keep their status"`
-	Hypotheses  []runner.Hypothesis `json:"hypotheses" doc:"The suspected bugs of the plan stage and the outcome of each probe"`
-	StageTimes  []StageTime         `json:"stage_times" doc:"Start and end of each stage of the agent run, from its events"`
+	EarlyTitle string `json:"early_title,omitempty"`
+	// EarlyDescription is what the program said about the change.
+	EarlyDescription string              `json:"early_description,omitempty"`
+	Mode             string              `json:"mode"`
+	Assessment       *runner.Assessment  `json:"assessment,omitempty"`
+	Preview          *publish.Preview    `json:"preview,omitempty" doc:"What Sayso posts, rendered as Markdown; shadow mode posts nothing"`
+	Config           json.RawMessage     `json:"config,omitempty"`
+	SkillRef         *runner.SkillRef    `json:"skill_ref,omitempty"`
+	PromptRef        json.RawMessage     `json:"prompt_ref,omitempty"`
+	AgentRunID       string              `json:"agent_run_id,omitempty"`
+	Findings         []FindingBody       `json:"findings"`
+	CanCancel        bool                `json:"can_cancel"`
+	TemporalURL      string              `json:"temporal_url,omitempty"`
+	Signals          []SignalBody        `json:"signals"`
+	Steering         *SteeringNote       `json:"steering_review,omitempty"`
+	Unchecked        []string            `json:"unchecked,omitempty" doc:"Open findings that the round did not check; they keep their status"`
+	Hypotheses       []runner.Hypothesis `json:"hypotheses" doc:"The suspected bugs of the plan stage and the outcome of each probe"`
+	StageTimes       []StageTime         `json:"stage_times" doc:"Start and end of each stage of the agent run, from its events"`
 }
 
 // StageTime is the first and last event of one stage of an agent run.
@@ -389,10 +391,9 @@ func (a *API) Register(api huma.API, view, edit map[string]any, actor func(conte
 				_ = json.Unmarshal(skill, b.SkillRef)
 			}
 			b.Config, b.PromptRef = config, prompt
-			if b.Number == 0 {
-				if err := a.Pool.QueryRow(ctx, `SELECT title FROM early_reviews WHERE round_id = $1`, id).Scan(&b.EarlyTitle); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-					return nil, err
-				}
+			if err := a.Pool.QueryRow(ctx, `SELECT CASE WHEN $2 = 0 THEN title ELSE '' END, description FROM early_reviews WHERE round_id = $1`, id, b.Number).
+				Scan(&b.EarlyTitle, &b.EarlyDescription); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return nil, err
 			}
 			b.Hypotheses = []runner.Hypothesis{}
 			_ = json.Unmarshal(hyps, &b.Hypotheses)

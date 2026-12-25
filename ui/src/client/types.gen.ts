@@ -20,6 +20,12 @@ export type Annotation = {
     title: string;
 };
 
+export type AnswerRequest = {
+    citations: Array<Citation>;
+    finding: string;
+    reason: string;
+};
+
 export type AppBody = {
     app_id: number;
     html_url: string;
@@ -142,6 +148,11 @@ export type ChecklistBody = {
     steps: Array<Step>;
 };
 
+export type Citation = {
+    line: number;
+    path: string;
+};
+
 export type Comment = {
     body: string;
     finding_id: string;
@@ -158,6 +169,10 @@ export type ConfigChange = {
 };
 
 export type ConnectionBody = {
+    /**
+     * The slug of the GitHub App of this Sayso
+     */
+    app_slug?: string;
     mode?: 'off' | 'shadow' | 'comment' | 'gate';
     repository?: string;
     /**
@@ -222,9 +237,17 @@ export type EarlyItem = {
 
 export type EarlyRequest = {
     /**
+     * Answers that contest findings of previous_id or of the pull request. The ledger stage checks each one against the code
+     */
+    answers?: Array<AnswerRequest>;
+    /**
      * A commit that exists on GitHub
      */
     base_sha: string;
+    /**
+     * The goal and the requirements of the change. The agent reads it as data, in place of a pull request description
+     */
+    description?: string;
     /**
      * The git patch from the base to the full change, base64. It can hold binary files. At most 10 MB.
      */
@@ -257,6 +280,14 @@ export type EarlyRequest = {
 };
 
 export type EarlyResult = {
+    /**
+     * Why the head has no round, with status none or skipped
+     */
+    blocked_by?: 'skip_label' | 'paused' | 'draft' | 'budget';
+    /**
+     * The model cost of the round in USD
+     */
+    cost_usd: number;
     created_at: string;
     /**
      * The open findings of the ledger and the findings that this round closed
@@ -935,6 +966,7 @@ export type RoundBody = {
     can_cancel: boolean;
     config?: unknown;
     created_at: string;
+    early_description?: string;
     early_title?: string;
     findings: Array<FindingBody>;
     finished_at: string | null;
@@ -1056,6 +1088,11 @@ export type ServerInput = {
     url: string;
 };
 
+export type ServiceAnswer = {
+    outcome: 'withdrawn' | 'kept';
+    reason: string;
+};
+
 export type ServiceChallenge = {
     /**
      * not_challenged when the challenge stage did not check the finding
@@ -1065,6 +1102,10 @@ export type ServiceChallenge = {
 };
 
 export type ServiceFinding = {
+    /**
+     * The decision on the answer that contested the finding, when the round is done
+     */
+    answer?: ServiceAnswer;
     blocking: boolean;
     body: string;
     category: string;
@@ -1102,6 +1143,14 @@ export type ServiceKeyBody = {
 };
 
 export type ServiceResult = {
+    /**
+     * Why the head has no round, with status none or skipped
+     */
+    blocked_by?: 'skip_label' | 'paused' | 'draft' | 'budget';
+    /**
+     * The model cost of the round in USD
+     */
+    cost_usd: number;
     /**
      * The open findings of the ledger and the findings that this round closed
      */
@@ -3383,6 +3432,31 @@ export type GetEarlyReviewResponses = {
 };
 
 export type GetEarlyReviewResponse = GetEarlyReviewResponses[keyof GetEarlyReviewResponses];
+
+export type CancelServiceEarlyReviewData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/service/early-reviews/{id}/cancel';
+};
+
+export type CancelServiceEarlyReviewErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type CancelServiceEarlyReviewError = CancelServiceEarlyReviewErrors[keyof CancelServiceEarlyReviewErrors];
+
+export type CancelServiceEarlyReviewResponses = {
+    /**
+     * Accepted
+     */
+    202: unknown;
+};
 
 export type GetServiceHeadResultData = {
     body?: never;

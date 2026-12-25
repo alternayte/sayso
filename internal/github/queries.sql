@@ -52,4 +52,6 @@ SELECT webhook_secret_id FROM github_app LIMIT 1;
 SELECT EXISTS (
     SELECT 1 FROM rounds r JOIN reviews v ON v.id = r.review_id
     WHERE v.repository_id = $1 AND v.pr_number = @pr_number::int AND r.head_sha = $2
-      AND r.status IN ('queued', 'running', 'publishing', 'done'));
+      AND r.status IN ('queued', 'running', 'publishing', 'done')
+      -- A posted early review that GitHub never accepted in full is no round yet.
+      AND NOT EXISTS (SELECT 1 FROM early_reviews e WHERE e.round_id = r.id AND e.posted_at < now() - interval '15 minutes' AND e.published_at IS NULL));
