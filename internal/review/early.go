@@ -258,7 +258,10 @@ func (a *Activities) FinishEarly(ctx context.Context, in FinishEarlyInput) (Earl
 		}
 	}
 	if claimReview == nil || claimHead == nil {
-		return EarlyEnd{}, nil
+		if in.Status != "done" {
+			return EarlyEnd{}, nil
+		}
+		return a.sameHead(ctx, in.EarlyID)
 	}
 	var status, reason, wf, full, mode string
 	var inst int64
@@ -287,6 +290,35 @@ func (a *Activities) FinishEarly(ctx context.Context, in FinishEarlyInput) (Earl
 		return EarlyEnd{}, err
 	}
 	return EarlyEnd{Restart: wf, Head: *claimHead}, nil
+}
+
+// sameHead finds the pull request of a finished early review when its head
+// already has this content. A program that only contests findings pushes
+// nothing, so no webhook comes, and the old result would stay on the head.
+func (a *Activities) sameHead(ctx context.Context, earlyID uuid.UUID) (EarlyEnd, error) {
+	var wf, full, tree, head string
+	var inst int64
+	err := a.Pool.QueryRow(ctx, `SELECT rv.workflow_id, rp.full_name, rp.installation_id, e.tree_sha, rv.head_sha FROM early_reviews e
+		JOIN reviews rv ON rv.repository_id = e.repository_id AND rv.pr_number = e.pr_number JOIN repositories rp ON rp.id = rv.repository_id
+		WHERE e.id = $1 AND e.posted_at IS NULL AND rv.base_sha = e.base_sha AND rv.head_sha <> '' AND rv.state <> 'closed'`, earlyID).Scan(&wf, &full, &inst, &tree, &head)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return EarlyEnd{}, nil
+	}
+	if err != nil {
+		return EarlyEnd{}, err
+	}
+	gh, err := a.GitHub(ctx, inst, full)
+	if err != nil {
+		return EarlyEnd{}, err
+	}
+	c, err := gh.Client.GetCommit(ctx, gh.Token, gh.Inst, full, head)
+	if err != nil {
+		return EarlyEnd{}, err
+	}
+	if c.Tree.SHA != tree {
+		return EarlyEnd{}, nil
+	}
+	return EarlyEnd{Restart: wf, Head: head}, nil
 }
 
 // PostClaimedEarly posts a finished early review on the pull request head

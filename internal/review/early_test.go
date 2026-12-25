@@ -436,6 +436,44 @@ func TestEarlyReviewAnswers(t *testing.T) {
 	}
 }
 
+// A program contests the finding of a pull request and pushes nothing: the
+// result still replaces the blocking check of the head.
+func TestEarlyReviewAnswerWithNoPush(t *testing.T) {
+	s := &earlyScript{pull: withFindings(confirmedBlocker())}
+	e := start(t, s.script, nil)
+	c, _ := e.serviceKey(t, "factoree")
+	files := splitFile("func Split() {}", "// contested")
+	pr := e.openWith(t, files)
+	waitFor(t, 60*time.Second, "the blocking check", func() bool { return e.check(e.head(pr.Number)).Conclusion == "failure" })
+	head := e.head(pr.Number)
+
+	withdrawn := lookGood()
+	withdrawn.LedgerUpdates = []runner.LedgerUpdate{{FindingID: "S-1", Status: "withdrawn", Reason: "pay/charge.go:41 adds the remainder."}}
+	s.set(withdrawn)
+	body := e.earlyBody(files, "Contested")
+	body["pull_request"] = pr.Number
+	body["answers"] = []map[string]any{{"finding": "S-1", "reason": "The caller adds the remainder.", "citations": []map[string]any{{"path": "pay/charge.go", "line": 41}}}}
+	if _, code := e.requestEarly(t, c, "run-8/1", body); code != http.StatusAccepted {
+		t.Fatalf("request: %d", code)
+	}
+	waitFor(t, 60*time.Second, "the passing head", func() bool {
+		r := e.headResult(t, c, pr.Number, head)
+		return r.Status == "done" && r.Verdict == "looks_good" && len(r.Findings) == 1 && r.Findings[0].Answer != nil && r.Findings[0].Answer.Outcome == "withdrawn"
+	})
+	waitFor(t, 30*time.Second, "the passing check", func() bool {
+		var last fakegh.CheckRun
+		for _, ch := range e.GitHub.CheckRuns() {
+			if ch.HeadSHA == head {
+				last = ch
+			}
+		}
+		return last.Conclusion == "success"
+	})
+	if e.head(pr.Number) != head || e.Count(t, `SELECT count(*) FROM agent_runs`) != 2 {
+		t.Fatal("the pull request changed or got another agent run")
+	}
+}
+
 // A head that waits for an early review has the status of that review. The
 // key that asked for an early review cancels it, and no other key does.
 func TestEarlyReviewHeadStatusAndServiceCancel(t *testing.T) {

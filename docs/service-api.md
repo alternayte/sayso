@@ -117,6 +117,8 @@ An answer names one open finding, with a reason and 1 to 10 code lines. The answ
 - `withdrawn`: the code shows that the finding is wrong. A later round raises it again only with new test evidence.
 - `kept`: the finding stands. This is also the outcome when the round did not check the answer.
 
+You need no new commit to contest a finding. When the head of the pull request already has the content of the early review, Sayso posts the result on that head.
+
 A finding takes one answer. Sayso ignores an answer on a finding that is not open or that has a decided answer. A request with `answers` needs `previous_id` or `pull_request`.
 
 The same `Idempotency-Key` with the same content returns the same early review and starts nothing. The same key with other content gets 409.

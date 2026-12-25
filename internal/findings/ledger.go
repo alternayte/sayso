@@ -96,7 +96,8 @@ func Event(ctx context.Context, tx pgx.Tx, findingID uuid.UUID, roundID *uuid.UU
 
 // SetStatus changes the status of a finding and writes the event.
 func SetStatus(ctx context.Context, tx pgx.Tx, id uuid.UUID, roundID *uuid.UUID, status, event, actor, reason string) error {
-	if _, err := tx.Exec(ctx, `UPDATE findings SET status = $2, blocking = CASE WHEN $2 = 'open' THEN blocking ELSE false END, updated_at = now() WHERE id = $1`, id, status); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE findings SET status = $2, blocking = CASE WHEN $2 = 'open' THEN blocking ELSE false END,
+		last_round_id = coalesce($3, last_round_id), updated_at = now() WHERE id = $1`, id, status, roundID); err != nil {
 		return err
 	}
 	return Event(ctx, tx, id, roundID, actor, event, reason)
