@@ -16,7 +16,8 @@ import (
 const manifestStateCookie = "sayso_manifest_state"
 
 type ManifestBody struct {
-	Org string `json:"org" minLength:"1" maxLength:"39"`
+	Org      string `json:"org" minLength:"1" maxLength:"39" doc:"The login of the organization, or of the person when personal is set"`
+	Personal bool   `json:"personal,omitempty" doc:"The App belongs to a person and not to an organization"`
 }
 
 // registerManifest adds the operation that starts the App manifest flow.
@@ -35,7 +36,7 @@ func (s *Service) registerManifest(api huma.API) {
 		if err != nil {
 			return nil, err
 		}
-		form, err := github.BuildManifest(gh.WebURL, s.cfg.BaseURL, s.cfg.WebhookURL, in.Body.Org, state)
+		form, err := github.BuildManifest(gh.WebURL, s.cfg.BaseURL, s.cfg.WebhookURL, in.Body.Org, in.Body.Personal, state)
 		if err != nil {
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		}

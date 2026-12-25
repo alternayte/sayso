@@ -10,7 +10,7 @@ Sayso installs with Docker Compose on one host, or with the Helm chart on Kubern
 - PostgreSQL 16 or later. It holds all application state.
 - A Temporal server. It can use the same PostgreSQL server with separate databases.
 - A URL that GitHub can reach for webhooks: the API, or the relay.
-- A GitHub organization on github.com.
+- A GitHub organization or your own account on github.com.
 
 Containers are stateless. Only PostgreSQL needs a volume.
 
@@ -184,7 +184,7 @@ Agent Jobs can always reach the API and DNS. A NetworkPolicy cannot name hosts. 
 
 1. Open `SAYSO_BASE_URL/setup`.
 2. Type the value of `SAYSO_SETUP_TOKEN`. The setup session lasts 2 hours.
-3. Type the name of your GitHub organization, for example `acme`, and create the GitHub App. See [github-app.md](github-app.md).
+3. Type the name of your GitHub organization, for example `acme`, or choose your own account, and create the GitHub App. See [github-app.md](github-app.md).
 4. Sign in with GitHub. Sign in with a login in `SAYSO_BOOTSTRAP_ADMINS` to get `admin`.
 5. Follow the setup checklist on the home page.
 

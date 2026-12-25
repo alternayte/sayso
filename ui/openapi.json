@@ -115,7 +115,12 @@
             "type": "string"
           },
           "org": {
+            "description": "The login of the owner",
             "type": "string"
+          },
+          "personal": {
+            "description": "A person owns the App, not an organization",
+            "type": "boolean"
           },
           "slug": {
             "type": "string"
@@ -125,6 +130,7 @@
           "app_id",
           "slug",
           "org",
+          "personal",
           "html_url",
           "install_url"
         ],
@@ -2194,9 +2200,14 @@
         "additionalProperties": false,
         "properties": {
           "org": {
+            "description": "The login of the organization, or of the person when personal is set",
             "maxLength": 39,
             "minLength": 1,
             "type": "string"
+          },
+          "personal": {
+            "description": "The App belongs to a person and not to an organization",
+            "type": "boolean"
           }
         },
         "required": [

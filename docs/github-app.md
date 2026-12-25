@@ -1,6 +1,6 @@
 # GitHub App
 
-Sayso acts on GitHub as a GitHub App in your organization. The App also gives people sign-in with GitHub.
+Sayso acts on GitHub as a GitHub App in your organization or in your own account. The App also gives people sign-in with GitHub.
 
 ## Create the App
 
@@ -9,8 +9,8 @@ Sayso creates the App through the GitHub App manifest flow. You do not type any 
 1. Set `SAYSO_BASE_URL` to the public URL of Sayso.
 2. Set `SAYSO_PUBLIC_WEBHOOK_URL` when GitHub must call another URL, for example the relay. When it is empty, Sayso uses `SAYSO_BASE_URL/webhooks/github`.
 3. Open `SAYSO_BASE_URL/setup` and type the setup token.
-4. Type the organization name, for example `acme`.
-5. Sayso sends you to `https://github.com/organizations/acme/settings/apps/new`. Confirm the App on GitHub.
+4. Type the organization name, for example `acme`. For an App in your own account, turn on **Use my own GitHub account** and type your login.
+5. Sayso sends you to `https://github.com/organizations/acme/settings/apps/new`, or to `https://github.com/settings/apps/new` for your own account. Confirm the App on GitHub.
 6. GitHub sends you back to `/setup/github/callback`. Sayso stores the App ID, the client ID, the client secret, the private key and the webhook secret as encrypted secrets.
 7. Sign in with GitHub. Then open the install link on Settings → GitHub and install the App on the repositories to review.
 
@@ -18,7 +18,7 @@ The manifest sets these values:
 
 | Field | Value |
 |---|---|
-| Name | `Sayso <org>` |
+| Name | `Sayso <owner>` |
 | Homepage URL | `SAYSO_BASE_URL` |
 | Webhook URL | `SAYSO_PUBLIC_WEBHOOK_URL` |
 | Setup redirect | `SAYSO_BASE_URL/setup/github/callback` |
@@ -36,7 +36,7 @@ You can create only one App. After it exists, `/setup` returns 404.
 | Repository | Pull requests: write | Review comments, replies, thread resolution and fix pull requests. |
 | Repository | Issues: write | The summary comment and reactions. |
 | Repository | Metadata: read | Repository data. |
-| Organization | Members: read | Organization membership and team roles at sign-in. |
+| Organization | Members: read | Organization membership and team roles at sign-in. An App in your own account does not ask for it. |
 
 Sayso mints an installation token for each activity. For an agent run, it narrows the token to one repository with `contents: read` and `metadata: read`. The agent removes the token from the git configuration after the clone.
 
@@ -132,7 +132,7 @@ The reconciler always runs, in both modes. Every `reconcile_interval_minutes` (d
 
 ## Sign-in
 
-People sign in with GitHub through the user authorization of the App. Sayso accepts only members of the App organization.
+People sign in with GitHub through the user authorization of the App. For an App of an organization, Sayso accepts only its members. For an App in your own account, Sayso accepts you and each person with a grant.
 
 Sessions use HttpOnly and SameSite=Lax cookies. The cookies are Secure when `SAYSO_BASE_URL` starts with `https://`. A session ends after 12 hours without use, or after 7 days.
 
@@ -154,6 +154,8 @@ A person gets roles from these sources. The highest role wins.
   ```
 
 - **Bootstrap admins.** Each login in `SAYSO_BOOTSTRAP_ADMINS` gets `admin` at first sign-in.
+
+The owner of a personal App is an `admin`. Team mappings have no effect for a personal App. The App is private, so you can install it only on repositories of your own account.
 
 An organization member with no grant and no mapped team is a `viewer`. A person who leaves the organization loses access at the next check.
 

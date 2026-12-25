@@ -47,7 +47,7 @@ func (q *Queries) FinishDelivery(ctx context.Context, arg FinishDeliveryParams) 
 }
 
 const getApp = `-- name: GetApp :one
-SELECT id, app_id, slug, org_login, client_id, client_secret_id, private_key_id, webhook_secret_id, html_url, created_at FROM github_app LIMIT 1
+SELECT id, app_id, slug, org_login, client_id, client_secret_id, private_key_id, webhook_secret_id, html_url, created_at, personal FROM github_app LIMIT 1
 `
 
 func (q *Queries) GetApp(ctx context.Context) (GithubApp, error) {
@@ -64,6 +64,7 @@ func (q *Queries) GetApp(ctx context.Context) (GithubApp, error) {
 		&i.WebhookSecretID,
 		&i.HtmlUrl,
 		&i.CreatedAt,
+		&i.Personal,
 	)
 	return i, err
 }
@@ -91,8 +92,8 @@ func (q *Queries) HasActiveRound(ctx context.Context, arg HasActiveRoundParams) 
 }
 
 const insertApp = `-- name: InsertApp :exec
-INSERT INTO github_app (id, app_id, slug, org_login, client_id, client_secret_id, private_key_id, webhook_secret_id, html_url)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO github_app (id, app_id, slug, org_login, client_id, client_secret_id, private_key_id, webhook_secret_id, html_url, personal)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `
 
 type InsertAppParams struct {
@@ -105,6 +106,7 @@ type InsertAppParams struct {
 	PrivateKeyID    uuid.UUID
 	WebhookSecretID uuid.UUID
 	HtmlUrl         string
+	Personal        bool
 }
 
 func (q *Queries) InsertApp(ctx context.Context, arg InsertAppParams) error {
@@ -118,6 +120,7 @@ func (q *Queries) InsertApp(ctx context.Context, arg InsertAppParams) error {
 		arg.PrivateKeyID,
 		arg.WebhookSecretID,
 		arg.HtmlUrl,
+		arg.Personal,
 	)
 	return err
 }

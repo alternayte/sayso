@@ -31,7 +31,7 @@ func LoadApp(ctx context.Context, db DBTX, sec SecretReader) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	app := &App{AppID: row.AppID, Slug: row.Slug, Org: row.OrgLogin, ClientID: row.ClientID}
+	app := &App{AppID: row.AppID, Slug: row.Slug, Org: row.OrgLogin, Personal: row.Personal, ClientID: row.ClientID}
 	if app.ClientSecret, err = sec.ValueByID(ctx, row.ClientSecretID); err != nil {
 		return nil, fmt.Errorf("App client secret: %w", err)
 	}
@@ -65,6 +65,6 @@ func SaveApp(ctx context.Context, db DBTX, sec SecretWriter, app *App, webhookSe
 	return New(db).InsertApp(ctx, InsertAppParams{
 		ID: id, AppID: app.AppID, Slug: app.Slug, OrgLogin: app.Org, ClientID: app.ClientID,
 		ClientSecretID: ids["github.client_secret"], PrivateKeyID: ids["github.private_key"],
-		WebhookSecretID: ids["github.webhook_secret"], HtmlUrl: htmlURL,
+		WebhookSecretID: ids["github.webhook_secret"], HtmlUrl: htmlURL, Personal: app.Personal,
 	})
 }
