@@ -1,0 +1,909 @@
+{
+  "components": {
+    "schemas": {
+      "AnswerRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
+          "finding": {
+            "pattern": "^S-[0-9]+$",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding",
+          "reason",
+          "citations"
+        ],
+        "type": "object"
+      },
+      "Citation": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "path": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line"
+        ],
+        "type": "object"
+      },
+      "ConnectionBody": {
+        "additionalProperties": false,
+        "properties": {
+          "app_slug": {
+            "description": "The slug of the GitHub App of this Sayso",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "shadow",
+              "comment",
+              "gate"
+            ],
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the running Sayso binary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "EarlyCreated": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "type": "object"
+      },
+      "EarlyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "description": "Answers that contest findings of previous_id or of the pull request. The ledger stage checks each one against the code",
+            "items": {
+              "$ref": "#/components/schemas/AnswerRequest"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "base_sha": {
+            "description": "A commit that exists on GitHub",
+            "pattern": "^[0-9a-f]{40}$",
+            "type": "string"
+          },
+          "description": {
+            "description": "The goal and the requirements of the change. The agent reads it as data, in place of a pull request description",
+            "maxLength": 20000,
+            "type": "string"
+          },
+          "patch": {
+            "contentEncoding": "base64",
+            "description": "The git patch from the base to the full change, base64. It can hold binary files. At most 10 MB.",
+            "type": "string"
+          },
+          "patch_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "previous_id": {
+            "description": "The early review of an earlier attempt of the same run",
+            "type": "string"
+          },
+          "pull_request": {
+            "description": "The pull request that the patch will update",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "repository": {
+            "description": "owner/name",
+            "type": "string"
+          },
+          "run_url": {
+            "description": "An http or https link to the run that asks",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "title": {
+            "description": "The agent reads it as data, in place of a pull request title",
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "tree_sha": {
+            "description": "The tree of the base plus the patch",
+            "pattern": "^[0-9a-f]{40}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "base_sha",
+          "tree_sha",
+          "patch",
+          "patch_sha256",
+          "title"
+        ],
+        "type": "object"
+      },
+      "EarlyResult": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked_by": {
+            "description": "Why the head has no round, with status none or skipped",
+            "enum": [
+              "skip_label",
+              "paused",
+              "draft",
+              "budget"
+            ],
+            "type": "string"
+          },
+          "cost_usd": {
+            "description": "The model cost of the round in USD",
+            "format": "double",
+            "type": "number"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "findings": {
+            "description": "The open findings of the ledger and the findings that this round closed",
+            "items": {
+              "$ref": "#/components/schemas/ServiceFinding"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "description": "A blocking verdict fails the check only in gate",
+            "enum": [
+              "off",
+              "shadow",
+              "comment",
+              "gate"
+            ],
+            "type": "string"
+          },
+          "override": {
+            "$ref": "#/components/schemas/OverrideBody",
+            "description": "A maintainer used /sayso override: the check is success whatever the verdict"
+          },
+          "posted": {
+            "$ref": "#/components/schemas/PostedBody",
+            "description": "The pull request head where Sayso posted the result"
+          },
+          "previous_id": {
+            "type": "string"
+          },
+          "pull_request": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Why the round failed, was cancelled or was skipped",
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "risk": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "round_id": {
+            "type": "string"
+          },
+          "round_url": {
+            "type": "string"
+          },
+          "run_url": {
+            "type": "string"
+          },
+          "status": {
+            "description": "none when the head has no round yet",
+            "enum": [
+              "none",
+              "queued",
+              "running",
+              "publishing",
+              "done",
+              "failed",
+              "cancelled",
+              "budget_exceeded",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "blocking",
+              "changes_suggested",
+              "looks_good"
+            ],
+            "type": "string"
+          },
+          "waits_for": {
+            "description": "What a queued round waits for",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "repository",
+          "title",
+          "requested_by",
+          "created_at",
+          "posted",
+          "status",
+          "mode",
+          "override",
+          "cost_usd",
+          "findings"
+        ],
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "location": {
+            "description": "Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'",
+            "type": "string"
+          },
+          "message": {
+            "description": "Error message text",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value at the given location"
+          }
+        },
+        "type": "object"
+      },
+      "ErrorModel": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "description": "A human-readable explanation specific to this occurrence of the problem.",
+            "examples": [
+              "Property foo is required but is missing."
+            ],
+            "type": "string"
+          },
+          "errors": {
+            "description": "Optional list of individual error details",
+            "items": {
+              "$ref": "#/components/schemas/ErrorDetail"
+            },
+            "type": "array"
+          },
+          "instance": {
+            "description": "A URI reference that identifies the specific occurrence of the problem.",
+            "examples": [
+              "https://example.com/error-log/abc123"
+            ],
+            "format": "uri",
+            "type": "string"
+          },
+          "status": {
+            "description": "HTTP status code",
+            "examples": [
+              400
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "description": "A short, human-readable summary of the problem type. This value should not change between occurrences of the error.",
+            "examples": [
+              "Bad Request"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "default": "about:blank",
+            "description": "A URI reference to human-readable documentation for the error.",
+            "examples": [
+              "https://example.com/errors/example"
+            ],
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Evidence": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "test",
+              "trace",
+              "call_path",
+              "reasoning"
+            ],
+            "type": "string"
+          },
+          "test_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "OverrideBody": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "login",
+          "reason",
+          "at"
+        ],
+        "type": "object"
+      },
+      "PostedBody": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "head_sha": {
+            "type": "string"
+          },
+          "pull_request": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pull_request",
+          "head_sha",
+          "at"
+        ],
+        "type": "object"
+      },
+      "ServiceAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "enum": [
+              "withdrawn",
+              "kept"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ServiceChallenge": {
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "description": "not_challenged when the challenge stage did not check the finding",
+            "enum": [
+              "confirmed",
+              "downgraded",
+              "refuted",
+              "duplicate",
+              "not_challenged"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "ServiceFinding": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/ServiceAnswer",
+            "description": "The decision on the answer that contested the finding, when the round is done"
+          },
+          "blocking": {
+            "type": "boolean"
+          },
+          "body": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "challenge": {
+            "$ref": "#/components/schemas/ServiceChallenge"
+          },
+          "end_line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/Evidence"
+          },
+          "id": {
+            "description": "The ledger ID, S-\u003cn\u003e",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "pre_existing": {
+            "type": "boolean"
+          },
+          "severity": {
+            "enum": [
+              "blocker",
+              "major",
+              "minor",
+              "nit"
+            ],
+            "type": "string"
+          },
+          "start_line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "fixed",
+              "withdrawn",
+              "dismissed",
+              "conceded",
+              "resolved_by_human"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "severity",
+          "category",
+          "blocking",
+          "pre_existing",
+          "evidence",
+          "challenge",
+          "path",
+          "start_line",
+          "end_line",
+          "title",
+          "body"
+        ],
+        "type": "object"
+      },
+      "ServiceResult": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked_by": {
+            "description": "Why the head has no round, with status none or skipped",
+            "enum": [
+              "skip_label",
+              "paused",
+              "draft",
+              "budget"
+            ],
+            "type": "string"
+          },
+          "cost_usd": {
+            "description": "The model cost of the round in USD",
+            "format": "double",
+            "type": "number"
+          },
+          "findings": {
+            "description": "The open findings of the ledger and the findings that this round closed",
+            "items": {
+              "$ref": "#/components/schemas/ServiceFinding"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "description": "A blocking verdict fails the check only in gate",
+            "enum": [
+              "off",
+              "shadow",
+              "comment",
+              "gate"
+            ],
+            "type": "string"
+          },
+          "override": {
+            "$ref": "#/components/schemas/OverrideBody",
+            "description": "A maintainer used /sayso override: the check is success whatever the verdict"
+          },
+          "reason": {
+            "description": "Why the round failed, was cancelled or was skipped",
+            "type": "string"
+          },
+          "risk": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "round_id": {
+            "type": "string"
+          },
+          "round_url": {
+            "type": "string"
+          },
+          "status": {
+            "description": "none when the head has no round yet",
+            "enum": [
+              "none",
+              "queued",
+              "running",
+              "publishing",
+              "done",
+              "failed",
+              "cancelled",
+              "budget_exceeded",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "blocking",
+              "changes_suggested",
+              "looks_good"
+            ],
+            "type": "string"
+          },
+          "waits_for": {
+            "description": "What a queued round waits for",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "mode",
+          "override",
+          "cost_usd",
+          "findings"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Sayso API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/service/connection": {
+      "get": {
+        "description": "Returns the Sayso version and, with a repository, its mode.",
+        "operationId": "get-service-connection",
+        "parameters": [
+          {
+            "description": "owner/name",
+            "explode": false,
+            "in": "query",
+            "name": "repository",
+            "schema": {
+              "description": "owner/name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Test the connection",
+        "tags": [
+          "service"
+        ]
+      }
+    },
+    "/api/v1/service/early-reviews": {
+      "post": {
+        "description": "Reviews a patch before its pull request exists. One Idempotency-Key gives one early review.",
+        "operationId": "create-early-review",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EarlyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarlyCreated"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Request an early review",
+        "tags": [
+          "early reviews"
+        ]
+      }
+    },
+    "/api/v1/service/early-reviews/{id}": {
+      "get": {
+        "description": "Returns the state and result of an early review, and the pull request head where Sayso posted it.",
+        "operationId": "get-early-review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarlyResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read an early review",
+        "tags": [
+          "early reviews"
+        ]
+      }
+    },
+    "/api/v1/service/early-reviews/{id}/cancel": {
+      "post": {
+        "description": "Stops a queued or running early review that this key requested. An early review that ended gives 409.",
+        "operationId": "cancel-service-early-review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Cancel an early review",
+        "tags": [
+          "early reviews"
+        ]
+      }
+    },
+    "/api/v1/service/reviews/{owner}/{name}/{number}/heads/{sha}": {
+      "get": {
+        "description": "Returns the newest round of a pull request head with its verdict and findings. A head with no round has status none.",
+        "operationId": "get-service-head-result",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sha",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{40}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the review result of a head",
+        "tags": [
+          "service"
+        ]
+      }
+    }
+  }
+}

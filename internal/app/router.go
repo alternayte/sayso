@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -179,7 +180,9 @@ func registerOperations(api huma.API, d *Deps, f *Features) {
 		rv.Namespace = d.Config.TemporalNamespace
 	}
 	rv.Register(v1, auth.Op(auth.Viewer), auth.Op(auth.Maintainer), actor)
-	svc := &review.ServiceAPI{API: rv, Version: Version}
+	svc := &review.ServiceAPI{API: rv, Version: Version, AppSlug: func(ctx context.Context) string {
+		return strings.TrimSuffix(appLogin(d, f)(ctx), "[bot]")
+	}}
 	if d.Config != nil {
 		svc.BaseURL = d.Config.BaseURL
 	}

@@ -56,6 +56,7 @@ gen:
     go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
     go run ./cmd/sayso openapi > ui/openapi.json
     go run ./cmd/sayso openapi --doc runner > schemas/runner.openapi.json
+    go run ./cmd/sayso openapi --doc service > schemas/service.openapi.json
     go run ./cmd/sayso openapi --doc result > schemas/result.schema.json
     go run ./cmd/sayso openapi --doc case > schemas/case.schema.json
     cd agent && npx --no-install openapi-ts >/dev/null

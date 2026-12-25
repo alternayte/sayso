@@ -157,15 +157,15 @@ func patchFiles(patch []byte) (files []string, adds, dels int) {
 // skill and the prompt files come from the base commit, as for a round.
 func (a *Activities) ResolveEarlyConfig(ctx context.Context, earlyID uuid.UUID) error {
 	var roundID, reviewID uuid.UUID
-	var base, tree, title, requestedBy, full string
+	var base, tree, title, description, requestedBy, full string
 	var prNumber *int
 	var storeID *uuid.UUID
 	var patchKey *string
 	var hasPrevious bool
-	err := a.Pool.QueryRow(ctx, `SELECT e.round_id, e.review_id, (SELECT full_name FROM repositories WHERE id = e.repository_id), e.base_sha, e.tree_sha, e.title, e.requested_by, e.pr_number, e.patch_store_id, e.patch_key,
+	err := a.Pool.QueryRow(ctx, `SELECT e.round_id, e.review_id, (SELECT full_name FROM repositories WHERE id = e.repository_id), e.base_sha, e.tree_sha, e.title, e.description, e.requested_by, e.pr_number, e.patch_store_id, e.patch_key,
 			coalesce(p.patch_key IS NOT NULL, false)
 		FROM early_reviews e LEFT JOIN early_reviews p ON p.id = e.previous_id WHERE e.id = $1`, earlyID).
-		Scan(&roundID, &reviewID, &full, &base, &tree, &title, &requestedBy, &prNumber, &storeID, &patchKey, &hasPrevious)
+		Scan(&roundID, &reviewID, &full, &base, &tree, &title, &description, &requestedBy, &prNumber, &storeID, &patchKey, &hasPrevious)
 	if err != nil {
 		return err
 	}
@@ -209,12 +209,16 @@ func (a *Activities) ResolveEarlyConfig(ctx context.Context, earlyID uuid.UUID) 
 	entries := []runner.LedgerEntry{}
 	for _, f := range ledger {
 		if f.Status == findings.StatusOpen {
-			entries = append(entries, runner.LedgerEntry{ID: f.Label(), Severity: f.Severity, Category: f.Category, Title: f.Title, Path: f.Path,
-				StartLine: f.StartLine, EndLine: f.EndLine, Status: f.Status})
+			e := runner.LedgerEntry{ID: f.Label(), Severity: f.Severity, Category: f.Category, Title: f.Title, Path: f.Path,
+				StartLine: f.StartLine, EndLine: f.EndLine, Status: f.Status}
+			if f.Answer != nil && f.Answer.Outcome == "" {
+				e.LastAppReply, e.LastAppReplyBy = f.Answer.Claim(), f.Answer.By
+			}
+			entries = append(entries, e)
 		}
 	}
 	files, adds, dels := patchFiles(patch)
-	pull := runner.SpecPullRequest{Title: title, Author: requestedBy, Labels: []string{}, DiffStat: fmt.Sprintf("%d files, +%d -%d", len(files), adds, dels), ChangedFiles: files}
+	pull := runner.SpecPullRequest{Title: title, Body: description, Author: requestedBy, Labels: []string{}, DiffStat: fmt.Sprintf("%d files, +%d -%d", len(files), adds, dels), ChangedFiles: files}
 	if prNumber != nil {
 		pull.Number = *prNumber
 	}
@@ -254,7 +258,10 @@ func (a *Activities) FinishEarly(ctx context.Context, in FinishEarlyInput) (Earl
 		}
 	}
 	if claimReview == nil || claimHead == nil {
-		return EarlyEnd{}, nil
+		if in.Status != "done" {
+			return EarlyEnd{}, nil
+		}
+		return a.sameHead(ctx, in.EarlyID)
 	}
 	var status, reason, wf, full, mode string
 	var inst int64
@@ -283,6 +290,35 @@ func (a *Activities) FinishEarly(ctx context.Context, in FinishEarlyInput) (Earl
 		return EarlyEnd{}, err
 	}
 	return EarlyEnd{Restart: wf, Head: *claimHead}, nil
+}
+
+// sameHead finds the pull request of a finished early review when its head
+// already has this content. A program that only contests findings pushes
+// nothing, so no webhook comes, and the old result would stay on the head.
+func (a *Activities) sameHead(ctx context.Context, earlyID uuid.UUID) (EarlyEnd, error) {
+	var wf, full, tree, head string
+	var inst int64
+	err := a.Pool.QueryRow(ctx, `SELECT rv.workflow_id, rp.full_name, rp.installation_id, e.tree_sha, rv.head_sha FROM early_reviews e
+		JOIN reviews rv ON rv.repository_id = e.repository_id AND rv.pr_number = e.pr_number JOIN repositories rp ON rp.id = rv.repository_id
+		WHERE e.id = $1 AND e.posted_at IS NULL AND rv.base_sha = e.base_sha AND rv.head_sha <> '' AND rv.state <> 'closed'`, earlyID).Scan(&wf, &full, &inst, &tree, &head)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return EarlyEnd{}, nil
+	}
+	if err != nil {
+		return EarlyEnd{}, err
+	}
+	gh, err := a.GitHub(ctx, inst, full)
+	if err != nil {
+		return EarlyEnd{}, err
+	}
+	c, err := gh.Client.GetCommit(ctx, gh.Token, gh.Inst, full, head)
+	if err != nil {
+		return EarlyEnd{}, err
+	}
+	if c.Tree.SHA != tree {
+		return EarlyEnd{}, nil
+	}
+	return EarlyEnd{Restart: wf, Head: head}, nil
 }
 
 // PostClaimedEarly posts a finished early review on the pull request head
@@ -316,6 +352,10 @@ func (a *Activities) PostClaimedEarly(ctx context.Context, earlyID uuid.UUID) (*
 				if err := gh.Client.UpdateCheckRun(ctx, gh.Token, gh.Inst, full, run); err != nil {
 					return nil, err
 				}
+			}
+			if _, err := a.Pool.Exec(ctx, `UPDATE reviews SET blocked_by = $2, blocked_reason = $3, blocked_head = $4 WHERE id = (SELECT claim_review_id FROM early_reviews WHERE id = $1)`,
+				earlyID, d.BlockedBy, d.Reason, head); err != nil {
+				return nil, err
 			}
 			_, err := a.Pool.Exec(ctx, `UPDATE early_reviews SET claim_review_id = NULL, claim_check_id = NULL WHERE id = $1`, earlyID)
 			return nil, err
@@ -367,8 +407,11 @@ func (a *Activities) matchEarly(ctx context.Context, gh publish.Session, full st
 	var m earlyMatch
 	// A post whose Publish did not run yet, for example after a retry of
 	// Decide. A published one is the round of this head and base.
+	// A preview without published_at is a post that still runs, or one that
+	// GitHub refused: the reconciler starts it again after 15 minutes.
 	var published bool
-	err := a.Pool.QueryRow(ctx, `SELECT e.id, e.round_id, ro.status, ro.preview IS NOT NULL FROM early_reviews e JOIN rounds ro ON ro.id = e.round_id
+	err := a.Pool.QueryRow(ctx, `SELECT e.id, e.round_id, ro.status,
+			e.published_at IS NOT NULL OR (ro.preview IS NOT NULL AND e.posted_at > now() - interval '15 minutes') FROM early_reviews e JOIN rounds ro ON ro.id = e.round_id
 		WHERE e.posted_review_id = $1 AND e.posted_head_sha = $2 AND ro.base_sha = $3 LIMIT 1`, reviewID, head, base).Scan(&m.ID, &m.RoundID, &m.Status, &published)
 	if err == nil {
 		if published {
@@ -604,7 +647,7 @@ func postEarly(ctx context.Context, tx pgx.Tx, earlyID, pullReview uuid.UUID, he
 				continue
 			}
 			if _, err := tx.Exec(ctx, `UPDATE findings p SET status = f.status, severity = f.severity, blocking = f.blocking, evidence = f.evidence, challenge = f.challenge,
-				path = f.path, start_line = f.start_line, end_line = f.end_line, pre_existing = f.pre_existing, commit_sha = $3, last_round_id = $4, updated_at = now()
+				path = f.path, start_line = f.start_line, end_line = f.end_line, pre_existing = f.pre_existing, answer = f.answer, commit_sha = $3, last_round_id = $4, updated_at = now()
 				FROM findings f WHERE p.id = $1 AND f.id = $2`, p.ID, f.ID, head, roundID); err != nil {
 				return roundID, err
 			}

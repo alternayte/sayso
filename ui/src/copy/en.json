@@ -367,6 +367,7 @@
   "round.trigger": "Trigger: {trigger}",
   "round.shadow": "Shadow mode: Sayso posts nothing. The output below is what it would post.",
   "round.unchecked": "The agent did not check {ids} in this round. These findings keep their status.",
+  "round.description": "What the program said about the change",
   "round.assessment": "Assessment",
   "round.findings": "Findings of this round",
   "round.plan": "Hypotheses of the plan stage",

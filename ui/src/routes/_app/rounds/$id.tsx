@@ -328,6 +328,12 @@ function Round() {
             {q.data.mode === "shadow" ? <Alert>{t("round.shadow")}</Alert> : null}
             {q.data.unchecked?.length ? <Alert>{t("round.unchecked", { ids: q.data.unchecked.join(", ") })}</Alert> : null}
           </Card>
+          {q.data.early_description ? (
+            <Card className="grid gap-3 p-4">
+              <h2 className="t-section">{t("round.description")}</h2>
+              <p className="text-ink text-[13px] wrap-anywhere whitespace-pre-wrap">{q.data.early_description}</p>
+            </Card>
+          ) : null}
           {q.data.assessment ? (
             <Card className="grid gap-3 p-4">
               <h2 className="t-section">{t("round.assessment")}</h2>

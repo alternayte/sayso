@@ -25,7 +25,7 @@ for os in linux darwin; do
     [[ -f "dist/sayso_${version}_${os}_${arch}.tar.gz" ]] || missing+=("archive ${os}/${arch}")
   done
 done
-for f in "sayso-${version}.tgz" compose.yaml .env.example; do
+for f in "sayso-${version}.tgz" compose.yaml .env.example service.openapi.json; do
   [[ -f "tmp/release/$f" ]] || missing+=("$f")
   grep -q "  ${f}\$" dist/checksums.txt || missing+=("checksum of $f")
 done

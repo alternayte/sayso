@@ -73,6 +73,34 @@
         ],
         "type": "object"
       },
+      "AnswerRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
+          "finding": {
+            "pattern": "^S-[0-9]+$",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding",
+          "reason",
+          "citations"
+        ],
+        "type": "object"
+      },
       "AppBody": {
         "additionalProperties": false,
         "properties": {
@@ -532,6 +560,26 @@
         ],
         "type": "object"
       },
+      "Citation": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "path": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line"
+        ],
+        "type": "object"
+      },
       "Comment": {
         "additionalProperties": false,
         "properties": {
@@ -596,6 +644,10 @@
       "ConnectionBody": {
         "additionalProperties": false,
         "properties": {
+          "app_slug": {
+            "description": "The slug of the GitHub App of this Sayso",
+            "type": "string"
+          },
           "mode": {
             "enum": [
               "off",
@@ -800,9 +852,22 @@
       "EarlyRequest": {
         "additionalProperties": false,
         "properties": {
+          "answers": {
+            "description": "Answers that contest findings of previous_id or of the pull request. The ledger stage checks each one against the code",
+            "items": {
+              "$ref": "#/components/schemas/AnswerRequest"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
           "base_sha": {
             "description": "A commit that exists on GitHub",
             "pattern": "^[0-9a-f]{40}$",
+            "type": "string"
+          },
+          "description": {
+            "description": "The goal and the requirements of the change. The agent reads it as data, in place of a pull request description",
+            "maxLength": 20000,
             "type": "string"
           },
           "patch": {
@@ -858,6 +923,21 @@
       "EarlyResult": {
         "additionalProperties": false,
         "properties": {
+          "blocked_by": {
+            "description": "Why the head has no round, with status none or skipped",
+            "enum": [
+              "skip_label",
+              "paused",
+              "draft",
+              "budget"
+            ],
+            "type": "string"
+          },
+          "cost_usd": {
+            "description": "The model cost of the round in USD",
+            "format": "double",
+            "type": "number"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -966,6 +1046,7 @@
           "status",
           "mode",
           "override",
+          "cost_usd",
           "findings"
         ],
         "type": "object"
@@ -3102,6 +3183,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "early_description": {
+            "type": "string"
+          },
           "early_title": {
             "type": "string"
           },
@@ -3482,6 +3566,26 @@
         ],
         "type": "object"
       },
+      "ServiceAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "outcome": {
+            "enum": [
+              "withdrawn",
+              "kept"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "reason"
+        ],
+        "type": "object"
+      },
       "ServiceChallenge": {
         "additionalProperties": false,
         "properties": {
@@ -3508,6 +3612,10 @@
       "ServiceFinding": {
         "additionalProperties": false,
         "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/ServiceAnswer",
+            "description": "The decision on the answer that contested the finding, when the round is done"
+          },
           "blocking": {
             "type": "boolean"
           },
@@ -3643,6 +3751,21 @@
       "ServiceResult": {
         "additionalProperties": false,
         "properties": {
+          "blocked_by": {
+            "description": "Why the head has no round, with status none or skipped",
+            "enum": [
+              "skip_label",
+              "paused",
+              "draft",
+              "budget"
+            ],
+            "type": "string"
+          },
+          "cost_usd": {
+            "description": "The model cost of the round in USD",
+            "format": "double",
+            "type": "number"
+          },
           "findings": {
             "description": "The open findings of the ledger and the findings that this round closed",
             "items": {
@@ -3715,6 +3838,7 @@
           "status",
           "mode",
           "override",
+          "cost_usd",
           "findings"
         ],
         "type": "object"
@@ -7863,6 +7987,42 @@
           }
         },
         "summary": "Read an early review",
+        "tags": [
+          "early reviews"
+        ]
+      }
+    },
+    "/api/v1/service/early-reviews/{id}/cancel": {
+      "post": {
+        "description": "Stops a queued or running early review that this key requested. An early review that ended gives 409.",
+        "operationId": "cancel-service-early-review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Cancel an early review",
         "tags": [
           "early reviews"
         ]

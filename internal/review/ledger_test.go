@@ -337,6 +337,13 @@ func TestSCN_LIFE_010_Budgets(t *testing.T) {
 	if n := e.rounds(t, "acme/payments", next.Number, ""); n != 0 {
 		t.Fatalf("rounds with a spent monthly budget: %d", n)
 	}
+	key, _ := e.serviceKey(t, "factoree")
+	if r := e.headResult(t, key, next.Number, e.head(next.Number)); r.Status != "none" || r.BlockedBy != "budget" || r.Reason == "" {
+		t.Fatalf("the head with a spent monthly budget: %+v", r)
+	}
+	if r := e.headResult(t, key, pr.Number, head); r.CostUSD != 1 {
+		t.Fatalf("cost of the first round: %v", r.CostUSD)
+	}
 	var me struct {
 		BudgetSpent bool `json:"budget_spent"`
 	}

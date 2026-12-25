@@ -382,7 +382,7 @@ func (e *event) signal(name string, s signals.Signal) error {
 // drafts do not start workflows for ever.
 func EarlyReviewsWait(ctx context.Context, pool *pgxpool.Pool, repoID uuid.UUID) (bool, error) {
 	var waits bool
-	err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM early_reviews e JOIN rounds ro ON ro.id = e.round_id WHERE e.repository_id = $1 AND e.posted_at IS NULL
+	err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM early_reviews e JOIN rounds ro ON ro.id = e.round_id WHERE e.repository_id = $1 AND (e.posted_at IS NULL OR e.published_at IS NULL)
 		AND e.created_at > now() - interval '14 days' AND ro.status IN ('queued', 'running', 'publishing', 'done'))`, repoID).Scan(&waits)
 	return waits, err
 }

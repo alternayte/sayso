@@ -11,9 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"go.temporal.io/sdk/client"
+
 	"github.com/alternayte/sayso/internal/app/apptest"
 	fakegh "github.com/alternayte/sayso/internal/fakes/github"
+	"github.com/alternayte/sayso/internal/github"
 	"github.com/alternayte/sayso/internal/review"
+	"github.com/alternayte/sayso/internal/review/signals"
 	"github.com/alternayte/sayso/internal/runner"
 	"github.com/alternayte/sayso/internal/runner/runnertest"
 )
@@ -361,5 +365,182 @@ func TestEarlyReviewRunCancelAndNumbers(t *testing.T) {
 	}
 	if strings.Join(ids, ",") != "S-1:minor,S-2:blocker" {
 		t.Fatalf("findings after the post: %v", ids)
+	}
+}
+
+// A program contests S-1 with code lines. The agent reads the description
+// and the claim, the result has the decision, and a repeat without new test
+// evidence does not come back.
+func TestEarlyReviewAnswers(t *testing.T) {
+	s := &earlyScript{}
+	var mu sync.Mutex
+	var specs []runner.Spec
+	e := start(t, func(spec runner.Spec) runnertest.Answer {
+		mu.Lock()
+		specs = append(specs, spec)
+		mu.Unlock()
+		return s.script(spec)
+	}, nil)
+	c, _ := e.serviceKey(t, "factoree")
+	s.set(withFindings(confirmedBlocker()))
+	first, _ := e.requestEarly(t, c, "run-5/1", e.earlyBody(splitFile("func Split() {}", "// a"), "Split v1"))
+	e.waitEarly(t, c, first.ID)
+
+	answer := []map[string]any{{"finding": "S-1", "reason": "The caller adds the remainder.", "citations": []map[string]any{{"path": "pay/charge.go", "line": 41}}}}
+	body := e.earlyBody(splitFile("func Split() {}", "// a", "// b"), "Split v2")
+	body["answers"] = answer
+	if _, code := e.requestEarly(t, c, "run-5/2", body); code != http.StatusUnprocessableEntity {
+		t.Fatalf("answers without an earlier review: %d", code)
+	}
+
+	kept := lookGood()
+	kept.LedgerUpdates = []runner.LedgerUpdate{{FindingID: "S-1", Status: "still_open", Reason: "pay/charge.go:41 adds nothing."}}
+	s.set(kept)
+	body["previous_id"], body["description"] = first.ID, "Goal: Split keeps the remainder."
+	second, code := e.requestEarly(t, c, "run-5/2", body)
+	if code != http.StatusAccepted {
+		t.Fatalf("answers: %d", code)
+	}
+	r := e.waitEarly(t, c, second.ID)
+	if len(r.Findings) != 1 || r.Findings[0].Answer == nil || r.Findings[0].Answer.Outcome != "kept" || r.Findings[0].Answer.Reason != "pay/charge.go:41 adds nothing." {
+		t.Fatalf("kept: %+v", r.Findings)
+	}
+	mu.Lock()
+	spec := specs[len(specs)-1]
+	mu.Unlock()
+	if spec.PullRequest.Body != "Goal: Split keeps the remainder." || len(spec.Ledger) != 1 || spec.Ledger[0].LastAppReplyBy == "" ||
+		spec.Ledger[0].LastAppReply != "The caller adds the remainder. Code lines: pay/charge.go:41." {
+		t.Fatalf("spec: %q %+v", spec.PullRequest.Body, spec.Ledger)
+	}
+
+	// S-1 of the first review has no decision there: a second attempt from
+	// it withdraws the finding, and the sweep of the same round repeats it.
+	repeat := confirmedBlocker()
+	repeat.SameAs = "S-1"
+	withdrawn := withFindings(repeat)
+	withdrawn.LedgerUpdates = []runner.LedgerUpdate{{FindingID: "S-1", Status: "withdrawn", Reason: "pay/charge.go:41 adds the remainder."}}
+	s.set(withdrawn)
+	files := splitFile("func Split() {}", "// a", "// c")
+	body = e.earlyBody(files, "Split v3")
+	body["previous_id"], body["answers"] = first.ID, answer
+	third, _ := e.requestEarly(t, c, "run-5/3", body)
+	r = e.waitEarly(t, c, third.ID)
+	if len(r.Findings) != 1 || r.Findings[0].Status != "withdrawn" || r.Findings[0].Answer == nil || r.Findings[0].Answer.Outcome != "withdrawn" || r.Verdict != "looks_good" {
+		t.Fatalf("withdrawn: %s %+v", r.Verdict, r.Findings)
+	}
+
+	pr := e.openWith(t, files)
+	waitFor(t, 60*time.Second, "the posted early review", func() bool { return e.headResult(t, c, pr.Number, e.head(pr.Number)).Status == "done" })
+	if r := e.headResult(t, c, pr.Number, e.head(pr.Number)); len(r.Findings) != 1 || r.Findings[0].Answer == nil || r.Findings[0].Answer.Outcome != "withdrawn" {
+		t.Fatalf("the head after the post: %+v", r.Findings)
+	}
+}
+
+// A program contests the finding of a pull request and pushes nothing: the
+// result still replaces the blocking check of the head.
+func TestEarlyReviewAnswerWithNoPush(t *testing.T) {
+	s := &earlyScript{pull: withFindings(confirmedBlocker())}
+	e := start(t, s.script, nil)
+	c, _ := e.serviceKey(t, "factoree")
+	files := splitFile("func Split() {}", "// contested")
+	pr := e.openWith(t, files)
+	waitFor(t, 60*time.Second, "the blocking check", func() bool { return e.check(e.head(pr.Number)).Conclusion == "failure" })
+	head := e.head(pr.Number)
+
+	withdrawn := lookGood()
+	withdrawn.LedgerUpdates = []runner.LedgerUpdate{{FindingID: "S-1", Status: "withdrawn", Reason: "pay/charge.go:41 adds the remainder."}}
+	s.set(withdrawn)
+	body := e.earlyBody(files, "Contested")
+	body["pull_request"] = pr.Number
+	body["answers"] = []map[string]any{{"finding": "S-1", "reason": "The caller adds the remainder.", "citations": []map[string]any{{"path": "pay/charge.go", "line": 41}}}}
+	if _, code := e.requestEarly(t, c, "run-8/1", body); code != http.StatusAccepted {
+		t.Fatalf("request: %d", code)
+	}
+	waitFor(t, 60*time.Second, "the passing head", func() bool {
+		r := e.headResult(t, c, pr.Number, head)
+		return r.Status == "done" && r.Verdict == "looks_good" && len(r.Findings) == 1 && r.Findings[0].Answer != nil && r.Findings[0].Answer.Outcome == "withdrawn"
+	})
+	waitFor(t, 30*time.Second, "the passing check", func() bool {
+		var last fakegh.CheckRun
+		for _, ch := range e.GitHub.CheckRuns() {
+			if ch.HeadSHA == head {
+				last = ch
+			}
+		}
+		return last.Conclusion == "success"
+	})
+	if e.head(pr.Number) != head || e.Count(t, `SELECT count(*) FROM agent_runs`) != 2 {
+		t.Fatal("the pull request changed or got another agent run")
+	}
+}
+
+// A head that waits for an early review has the status of that review. The
+// key that asked for an early review cancels it, and no other key does.
+func TestEarlyReviewHeadStatusAndServiceCancel(t *testing.T) {
+	s := &earlyScript{hold: make(chan struct{})}
+	e := start(t, s.script, nil)
+	c, _ := e.serviceKey(t, "factoree")
+	other, _ := e.serviceKey(t, "other")
+	files := splitFile("func Split() {}", "// claimed")
+	created, _ := e.requestEarly(t, c, "run-6/1", e.earlyBody(files, "Claimed"))
+	waitFor(t, 30*time.Second, "the early review runs", func() bool { return e.earlyResult(t, c, created.ID).Status == "running" })
+	pr := e.openWith(t, files)
+	waitFor(t, 30*time.Second, "the running head", func() bool { return e.headResult(t, c, pr.Number, e.head(pr.Number)).Status == "running" })
+	close(s.hold)
+	waitFor(t, 60*time.Second, "the done head", func() bool { return e.headResult(t, c, pr.Number, e.head(pr.Number)).Status == "done" })
+
+	s.mu.Lock()
+	s.hold = make(chan struct{})
+	s.mu.Unlock()
+	defer close(s.hold)
+	long, _ := e.requestEarly(t, c, "run-6/2", e.earlyBody(splitFile("func Split() {}", "// long"), "Long"))
+	waitFor(t, 30*time.Second, "the second early review runs", func() bool { return e.earlyResult(t, c, long.ID).Status == "running" })
+	url := e.Base + "/api/v1/service/early-reviews/" + long.ID + "/cancel"
+	if code := apptest.JSON(t, other, http.MethodPost, url, nil, nil); code != http.StatusForbidden {
+		t.Fatalf("cancel with another key: %d", code)
+	}
+	if code := apptest.JSON(t, c, http.MethodPost, url, nil, nil); code != http.StatusAccepted {
+		t.Fatalf("cancel: %d", code)
+	}
+	if r := e.waitEarly(t, c, long.ID); r.Status != "cancelled" {
+		t.Fatalf("after the cancel: %s", r.Status)
+	}
+	if code := apptest.JSON(t, c, http.MethodPost, url, nil, nil); code != http.StatusConflict {
+		t.Fatalf("cancel of an ended early review: %d", code)
+	}
+}
+
+// The reconciler finishes a post that GitHub did not accept in full, with
+// no second agent run and no second check run.
+func TestEarlyReviewPostAgain(t *testing.T) {
+	s := &earlyScript{}
+	e := start(t, s.script, nil)
+	c, _ := e.serviceKey(t, "factoree")
+	files := splitFile("func Split() {}", "// again")
+	created, _ := e.requestEarly(t, c, "run-7/1", e.earlyBody(files, "Again"))
+	e.waitEarly(t, c, created.ID)
+	pr := e.openWith(t, files)
+	published := func() bool {
+		return e.Count(t, `SELECT count(*) FROM early_reviews WHERE published_at IS NOT NULL`) == 1
+	}
+	waitFor(t, 60*time.Second, "the post", published)
+
+	e.SQL(t, `UPDATE early_reviews SET published_at = NULL, posted_at = now() - interval '20 minutes'`)
+	run, err := e.Temporal.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: "reconcile-early", TaskQueue: signals.TaskQueue}, github.ReconcilerWorkflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Get(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 60*time.Second, "the second post", published)
+	n := 0
+	for _, ch := range e.GitHub.CheckRuns() {
+		if ch.HeadSHA == e.head(pr.Number) {
+			n++
+		}
+	}
+	if n != 1 || e.Count(t, `SELECT count(*) FROM agent_runs`) != 1 || e.rounds(t, "acme/payments", pr.Number, "") != 1 {
+		t.Fatalf("check runs after the second post: %d", n)
 	}
 }

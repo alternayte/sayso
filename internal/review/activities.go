@@ -69,6 +69,8 @@ type Decision struct {
 	RoundID *uuid.UUID `json:"round_id,omitempty"`
 	Reason  string     `json:"reason,omitempty"`
 	Paused  bool       `json:"paused,omitempty"`
+	// BlockedBy names the rule in the service API.
+	BlockedBy string `json:"blocked_by,omitempty"`
 	// Posted: RoundID is a finished early review that Decide made the
 	// round of this head. It needs Publish only (issue #40).
 	Posted bool `json:"posted,omitempty"`
@@ -127,7 +129,7 @@ func (a *Activities) Decide(ctx context.Context, in DecideInput) (Decision, erro
 	undrafted := pr
 	undrafted.Draft = false
 	if d := a.blocked(ctx, undrafted, in.Paused, explicit); d.Reason != "" {
-		return d, nil
+		return d, a.noteBlocked(ctx, in.ReviewID, head, d)
 	}
 	blocked := a.blocked(ctx, pr, in.Paused, explicit)
 	draft := pr.Draft
@@ -176,7 +178,7 @@ func (a *Activities) Decide(ctx context.Context, in DecideInput) (Decision, erro
 		}
 	}
 	if draft {
-		return blocked, nil
+		return blocked, a.noteBlocked(ctx, in.ReviewID, head, blocked)
 	}
 	if !explicit {
 		var n int
@@ -191,7 +193,8 @@ func (a *Activities) Decide(ctx context.Context, in DecideInput) (Decision, erro
 	if spent, err := a.MonthlyBudgetSpent(ctx); err != nil {
 		return Decision{}, err
 	} else if spent {
-		return Decision{Reason: "the monthly budget is spent"}, nil
+		d := Decision{Reason: budgetReason, BlockedBy: "budget"}
+		return d, a.noteBlocked(ctx, in.ReviewID, head, d)
 	}
 	waits := ""
 	if in.StartsAt != nil {
@@ -216,7 +219,17 @@ func (a *Activities) Decide(ctx context.Context, in DecideInput) (Decision, erro
 	return Decision{RoundID: &id}, nil
 }
 
-const draftReason = "the pull request is a draft"
+const (
+	draftReason  = "the pull request is a draft"
+	budgetReason = "the monthly budget is spent"
+)
+
+// noteBlocked stores the rule that stopped the round of a head, so the
+// service API can say why the head has none.
+func (a *Activities) noteBlocked(ctx context.Context, reviewID uuid.UUID, head string, d Decision) error {
+	_, err := a.Pool.Exec(ctx, `UPDATE reviews SET blocked_by = $2, blocked_reason = $3, blocked_head = $4 WHERE id = $1`, reviewID, d.BlockedBy, d.Reason, head)
+	return err
+}
 
 // blocked applies the rules that stop a round on a pull request as GitHub
 // has it now. The reason is empty when nothing blocks.
@@ -227,15 +240,15 @@ func (a *Activities) blocked(ctx context.Context, pr github.PullRequest, paused,
 	case a.AppLogin != nil && strings.EqualFold(pr.User.Login, a.AppLogin(ctx)):
 		return Decision{Reason: "Sayso opened this pull request"}
 	case pr.Draft:
-		return Decision{Reason: draftReason, Paused: true}
+		return Decision{Reason: draftReason, Paused: true, BlockedBy: "draft"}
 	case slices.ContainsFunc(pr.Labels, func(l struct {
 		Name string `json:"name"`
 	}) bool {
 		return l.Name == SkipLabel
 	}):
-		return Decision{Reason: "the pull request has the " + SkipLabel + " label", Paused: true}
+		return Decision{Reason: "the pull request has the " + SkipLabel + " label", Paused: true, BlockedBy: "skip_label"}
 	case paused && !explicit:
-		return Decision{Reason: "the review is paused", Paused: true}
+		return Decision{Reason: "the review is paused", Paused: true, BlockedBy: "paused"}
 	}
 	return Decision{}
 }
@@ -284,12 +297,20 @@ func (a *Activities) StartGate(ctx context.Context, in GateInput) (Decision, err
 		if spent, err := a.MonthlyBudgetSpent(ctx); err != nil {
 			return Decision{}, err
 		} else if spent {
-			d.Reason = "the monthly budget is spent"
+			d.Reason, d.BlockedBy = budgetReason, "budget"
 		}
 	}
 	if d.Reason == "" {
 		d.RoundID = &in.RoundID
 		return d, nil
+	}
+	var reviewID uuid.UUID
+	var head string
+	if err := a.Pool.QueryRow(ctx, `SELECT review_id, head_sha FROM rounds WHERE id = $1`, in.RoundID).Scan(&reviewID, &head); err != nil {
+		return Decision{}, err
+	}
+	if err := a.noteBlocked(ctx, reviewID, head, d); err != nil {
+		return Decision{}, err
 	}
 	return d, a.FinishRound(ctx, Finish{RoundID: in.RoundID, Status: "skipped", Reason: d.Reason})
 }
