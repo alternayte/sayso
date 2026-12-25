@@ -30,7 +30,14 @@ export type AppBody = {
     app_id: number;
     html_url: string;
     install_url: string;
+    /**
+     * The login of the owner
+     */
     org: string;
+    /**
+     * A person owns the App, not an organization
+     */
+    personal: boolean;
     slug: string;
 };
 
@@ -689,7 +696,14 @@ export type InstallationBody = {
 };
 
 export type ManifestBody = {
+    /**
+     * The login of the organization, or of the person when personal is set
+     */
     org: string;
+    /**
+     * The App belongs to a person and not to an organization
+     */
+    personal?: boolean;
 };
 
 export type ManifestForm = {

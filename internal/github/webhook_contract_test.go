@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/alternayte/sayso/internal/app/apptest"
+	"github.com/alternayte/sayso/internal/audit"
 	"github.com/alternayte/sayso/internal/auth"
 	fakegh "github.com/alternayte/sayso/internal/fakes/github"
 	"github.com/alternayte/sayso/internal/github"
@@ -81,6 +82,56 @@ func TestSCN_GH_001_ManifestFlowStoresSecrets(t *testing.T) {
 	// The flow works once only (SI-14).
 	if code := apptest.JSON(t, c, http.MethodPost, e.Base+"/api/v1/setup/github/manifest", map[string]string{"org": "acme"}, nil); code != http.StatusNotFound {
 		t.Fatalf("second manifest: %d", code)
+	}
+}
+
+// A person owns the App: the manifest asks for no organization permission,
+// the owner is an admin, and each other person needs a grant.
+func TestPersonalApp(t *testing.T) {
+	e := apptest.New(t, apptest.Options{NoApp: true, SetupToken: "setup-123"})
+	c := e.Client(t)
+	apptest.JSON(t, c, http.MethodPost, e.Base+"/api/v1/setup/session", map[string]string{"token": "setup-123"}, nil)
+	var form github.ManifestForm
+	if code := apptest.JSON(t, c, http.MethodPost, e.Base+"/api/v1/setup/github/manifest", map[string]any{"org": "dev-alice", "personal": true}, &form); code != http.StatusOK {
+		t.Fatalf("manifest: %d", code)
+	}
+	if !strings.HasPrefix(form.ActionURL, e.GHServer.URL+"/settings/apps/new?state=") {
+		t.Fatalf("action url %q", form.ActionURL)
+	}
+	e.GitHub.SignInAs("dev-alice")
+	resp, err := c.PostForm(form.ActionURL, url.Values{"manifest": {form.Manifest}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if perms, _, _ := e.GitHub.LastManifest(); perms["members"] != "" || perms["contents"] != "write" {
+		t.Fatalf("permissions %v", perms)
+	}
+
+	owner, where := e.SignIn(t, "dev-alice")
+	var me auth.MeBody
+	if apptest.JSON(t, owner, http.MethodGet, e.Base+"/api/v1/me", nil, &me); where != "/" || me.Role != string(auth.Admin) {
+		t.Fatalf("the owner landed on %q as %q", where, me.Role)
+	}
+	if _, where := e.SignIn(t, "dev-bob"); where != "/signin?error=not_member" {
+		t.Fatalf("a person with no grant landed on %q", where)
+	}
+	if err := e.F.Auth.Grant(t.Context(), audit.System, "dev-bob", auth.Viewer); err != nil {
+		t.Fatal(err)
+	}
+	if _, where := e.SignIn(t, "dev-bob"); where != "/" {
+		t.Fatalf("a person with a grant landed on %q", where)
+	}
+	app, err := github.LoadApp(t.Context(), e.Deps.Pool, e.F.Secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gh, err := e.F.GitHubClient(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gh.OwnerInstallationToken(t.Context(), app); err != nil || !app.Personal || app.Org != "dev-alice" {
+		t.Fatalf("installation token of %+v: %v", app.Org, err)
 	}
 }
 

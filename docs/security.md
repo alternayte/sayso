@@ -126,7 +126,7 @@ Sayso creates three proxy-mode feeds for public registries: `npmjs` (registry.np
 
 ## Access
 
-- Only members of the App organization can sign in.
+- Only members of the App organization can sign in. When a person owns the App, only that person and people with a grant can sign in.
 - Session cookies are HttpOnly and SameSite=Lax, and Secure on HTTPS. State-changing requests pass an origin check.
 - `/setup` returns 404 after the App exists.
 - Commands act only after a check of the repository permission of the commenter.

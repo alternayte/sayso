@@ -55,6 +55,7 @@ type manifest struct {
 	Permissions  map[string]string `json:"default_permissions"`
 	Events       []string          `json:"default_events"`
 	org          string
+	personal     bool
 }
 
 // Delivery is one webhook delivery that the fake sent.
@@ -83,6 +84,9 @@ func (f *Fake) LastManifest() (perms map[string]string, events []string, hook st
 func (f *Fake) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /organizations/{org}/settings/apps/new", f.newApp)
 	mux.HandleFunc("POST /organizations/{org}/settings/apps/new", f.newApp)
+	mux.HandleFunc("GET /settings/apps/new", f.newApp)
+	mux.HandleFunc("POST /settings/apps/new", f.newApp)
+	mux.HandleFunc("GET /users/{user}/installation", f.userInstallation)
 	mux.HandleFunc("POST /app-manifests/{code}/conversions", f.convert)
 	mux.HandleFunc("GET /app/hook/deliveries", f.listDeliveries)
 	mux.HandleFunc("POST /app/hook/deliveries/{id}/attempts", f.redeliver)
@@ -100,8 +104,14 @@ func (f *Fake) newApp(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "manifest missing or invalid", http.StatusUnprocessableEntity)
 		return
 	}
-	m.org = r.PathValue("org")
-	if m.org != f.Org {
+	// Without an organization in the path, the App belongs to the person who
+	// is signed in to GitHub.
+	m.org, m.personal = r.PathValue("org"), r.PathValue("org") == ""
+	if m.personal {
+		f.mu.Lock()
+		m.org = f.nextLogin
+		f.mu.Unlock()
+	} else if m.org != f.Org {
 		http.Error(w, "unknown organization", http.StatusNotFound)
 		return
 	}
@@ -134,6 +144,10 @@ func (f *Fake) convert(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
 		return
 	}
+	kind := "Organization"
+	if m.personal {
+		kind = "User"
+	}
 	pemKey := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
 	secret := token("whsec_")
 	f.mu.Lock()
@@ -144,7 +158,7 @@ func (f *Fake) convert(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"id": id, "slug": slug, "name": m.Name, "html_url": base + "/apps/" + slug,
 		"client_id": cid, "client_secret": csec, "webhook_secret": secret, "pem": pemKey,
-		"owner": map[string]any{"login": m.org},
+		"owner": map[string]any{"login": m.org, "type": kind},
 	})
 }
 

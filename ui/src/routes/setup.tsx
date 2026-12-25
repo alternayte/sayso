@@ -10,6 +10,7 @@ import { isStatus } from "@/lib/api";
 import { t } from "@/lib/copy";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Card, CardHeader } from "@/components/ui/card";
 
 type Search = { error?: string };
@@ -99,8 +100,9 @@ function postManifest(actionURL: string, manifest: string) {
 function Checklist() {
   const { error } = Route.useSearch();
   const [org, setOrg] = useState("");
+  const [personal, setPersonal] = useState(false);
   const create = useMutation({
-    mutationFn: async () => (await createAppManifest({ body: { org }, throwOnError: true })).data,
+    mutationFn: async () => (await createAppManifest({ body: { org, personal }, throwOnError: true })).data,
     onSuccess: (form) => postManifest(form.action_url, form.manifest),
   });
   return (
@@ -123,7 +125,11 @@ function Checklist() {
                 create.mutate();
               }}
             >
-              <Label htmlFor="setup-org">{t("setup.app.org")}</Label>
+              <div className="mb-4 flex items-center gap-3">
+                <Switch id="setup-personal" checked={personal} onCheckedChange={setPersonal} />
+                <Label htmlFor="setup-personal">{t("setup.app.personal")}</Label>
+              </div>
+              <Label htmlFor="setup-org">{t(personal ? "setup.app.login" : "setup.app.org")}</Label>
               <Input
                 mono
                 id="setup-org"
@@ -132,7 +138,7 @@ function Checklist() {
                 value={org}
                 onChange={(e) => setOrg(e.target.value.trim())}
               />
-              <p className="t-hint mt-1.5">{t("setup.app.org.hint")}</p>
+              <p className="t-hint mt-1.5">{t(personal ? "setup.app.login.hint" : "setup.app.org.hint")}</p>
               {error === "bad_state" || error === "github" ? (
                 <p role="alert" className="mt-2 text-[13px] text-danger">
                   {t(error === "bad_state" ? "setup.error.bad_state" : "setup.error.github")}

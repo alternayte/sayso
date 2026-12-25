@@ -22,6 +22,7 @@ type Conversion struct {
 	PEM           string `json:"pem"`
 	Owner         struct {
 		Login string `json:"login"`
+		Type  string `json:"type"`
 	} `json:"owner"`
 }
 

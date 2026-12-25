@@ -14,7 +14,8 @@ import (
 type AppBody struct {
 	AppID      int64  `json:"app_id"`
 	Slug       string `json:"slug"`
-	Org        string `json:"org"`
+	Org        string `json:"org" doc:"The login of the owner"`
+	Personal   bool   `json:"personal" doc:"A person owns the App, not an organization"`
 	HTMLURL    string `json:"html_url"`
 	InstallURL string `json:"install_url"`
 }
@@ -67,7 +68,7 @@ func Register(api huma.API, pool *pgxpool.Pool, meta map[string]any, ingress Ing
 		row, err := q.GetApp(ctx)
 		switch {
 		case err == nil:
-			out.App = &AppBody{AppID: row.AppID, Slug: row.Slug, Org: row.OrgLogin, HTMLURL: row.HtmlUrl, InstallURL: InstallURL(row.HtmlUrl)}
+			out.App = &AppBody{AppID: row.AppID, Slug: row.Slug, Org: row.OrgLogin, Personal: row.Personal, HTMLURL: row.HtmlUrl, InstallURL: InstallURL(row.HtmlUrl)}
 		case !errors.Is(err, pgx.ErrNoRows):
 			return nil, err
 		}

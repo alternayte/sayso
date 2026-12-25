@@ -48,18 +48,22 @@ func ParseRole(s string) (Role, error) {
 type Resolution struct {
 	Member bool
 	Role   Role
-	Source string // grant, team or default
+	Source string // grant, team, default or owner
 }
 
 // Resolve checks organization membership and team mappings with an
 // installation token, and combines them with grants. The highest role wins.
-// A member with no grant and no mapped team is a viewer.
+// A member with no grant and no mapped team is a viewer. A personal App has
+// no members: its owner is an admin, and each other person needs a grant.
 func (s *Service) Resolve(ctx context.Context, app *github.App, login string) (Resolution, error) {
+	if app.Personal {
+		return s.resolvePersonal(ctx, app, login)
+	}
 	gh, err := s.GitHub(ctx)
 	if err != nil {
 		return Resolution{}, err
 	}
-	tok, err := gh.OrgInstallationToken(ctx, app)
+	tok, err := gh.OwnerInstallationToken(ctx, app)
 	if err != nil {
 		return Resolution{}, err
 	}
@@ -93,6 +97,20 @@ func (s *Service) Resolve(ctx context.Context, app *github.App, login string) (R
 		}
 	}
 	return res, nil
+}
+
+func (s *Service) resolvePersonal(ctx context.Context, app *github.App, login string) (Resolution, error) {
+	if strings.EqualFold(app.Org, login) {
+		return Resolution{Member: true, Role: Admin, Source: "owner"}, nil
+	}
+	g, err := New(s.pool).GrantByLogin(ctx, login)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Resolution{}, nil
+	}
+	if err != nil {
+		return Resolution{}, err
+	}
+	return Resolution{Member: true, Role: Role(g.Role), Source: "grant"}, nil
 }
 
 func (s *Service) isBootstrapAdmin(login string) bool {

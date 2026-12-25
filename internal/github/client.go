@@ -24,9 +24,12 @@ import (
 
 // App holds the credentials of the GitHub App.
 type App struct {
-	AppID         int64
-	Slug          string
+	AppID int64
+	Slug  string
+	// Org is the login of the owner: an organization, or a person when
+	// Personal is set.
 	Org           string
+	Personal      bool
 	ClientID      string
 	ClientSecret  string
 	PrivateKeyPEM string
@@ -113,9 +116,9 @@ func (c *Client) IsTeamMember(ctx context.Context, token, org, team, login strin
 	return err == nil && out.State == "active", err
 }
 
-// OrgInstallationToken mints an installation token for the App's
-// organization installation. Callers mint one per activity (§6.1).
-func (c *Client) OrgInstallationToken(ctx context.Context, app *App) (string, error) {
+// OwnerInstallationToken mints an installation token for the installation
+// on the account that owns the App. Callers mint one per activity (§6.1).
+func (c *Client) OwnerInstallationToken(ctx context.Context, app *App) (string, error) {
 	jwt, err := c.appJWT(app)
 	if err != nil {
 		return "", err
@@ -123,7 +126,11 @@ func (c *Client) OrgInstallationToken(ctx context.Context, app *App) (string, er
 	var inst struct {
 		ID int64 `json:"id"`
 	}
-	if err := c.api(ctx, http.MethodGet, "/orgs/"+url.PathEscape(app.Org)+"/installation", "Bearer "+jwt, &inst); err != nil {
+	kind := "/orgs/"
+	if app.Personal {
+		kind = "/users/"
+	}
+	if err := c.api(ctx, http.MethodGet, kind+url.PathEscape(app.Org)+"/installation", "Bearer "+jwt, &inst); err != nil {
 		return "", fmt.Errorf("github: find installation: %w", err)
 	}
 	var tok struct {

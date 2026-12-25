@@ -124,7 +124,7 @@ func staticChecks(d *Deps, f *Features) []doctor.Check {
 			if err != nil {
 				return "", err
 			}
-			if _, err := gh.OrgInstallationToken(ctx, a); err != nil {
+			if _, err := gh.OwnerInstallationToken(ctx, a); err != nil {
 				return "", err
 			}
 			return fmt.Sprintf("App %s for %s mints installation tokens", a.Slug, a.Org), nil

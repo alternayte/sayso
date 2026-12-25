@@ -21,6 +21,7 @@ type GithubApp struct {
 	WebhookSecretID uuid.UUID
 	HtmlUrl         string
 	CreatedAt       time.Time
+	Personal        bool
 }
 
 type Installation struct {

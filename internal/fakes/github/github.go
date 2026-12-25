@@ -288,6 +288,15 @@ func (f *Fake) orgInstallation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"id": f.InstallID, "account": map[string]string{"login": f.Org}})
 }
 
+// userInstallation is the installation of a personal App on its owner.
+func (f *Fake) userInstallation(w http.ResponseWriter, r *http.Request) {
+	if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": f.InstallID, "account": map[string]string{"login": r.PathValue("user")}})
+}
+
 func (f *Fake) installationToken(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if id != f.InstallID || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
