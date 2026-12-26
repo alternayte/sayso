@@ -4,9 +4,9 @@ import { AppShell, AppShellSkeleton } from "@/app/shell";
 import { meQuery } from "@/lib/session";
 
 export const Route = createFileRoute("/_app")({
-  beforeLoad: async ({ context }) => {
+  beforeLoad: async ({ context, location }) => {
     const me = await context.queryClient.ensureQueryData(meQuery);
-    if (!me) throw redirect({ to: "/signin" });
+    if (!me) throw redirect({ to: "/signin", search: location.href === "/" ? {} : { next: location.href } });
     return { me };
   },
   pendingComponent: AppShellSkeleton,

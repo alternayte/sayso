@@ -110,6 +110,11 @@
             "pattern": "^[0-9a-f]{40}$",
             "type": "string"
           },
+          "branch": {
+            "description": "The branch of the patch. Without pull_request, Sayso uses the open pull request of this branch.",
+            "maxLength": 255,
+            "type": "string"
+          },
           "description": {
             "description": "The goal and the requirements of the change. The agent reads it as data, in place of a pull request description",
             "maxLength": 20000,

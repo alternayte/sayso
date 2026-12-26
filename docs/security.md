@@ -73,6 +73,7 @@ Before Sayso stores run data, it replaces each known secret value with `[redacte
 - run tokens
 - GitHub tokens
 - service keys (`sayso_sk_...`)
+- personal tokens (`sayso_pt_...`)
 - the Skael agent key
 - `SAYSO_DATABASE_URL`, `SAYSO_SETUP_TOKEN`, `SAYSO_RELAY_TOKEN` and `SAYSO_TEMPORAL_API_KEY`
 
@@ -133,4 +134,7 @@ Sayso creates three proxy-mode feeds for public registries: `npmjs` (registry.np
 - The Temporal UI has no published port and no Ingress. Only admins reach it, through the API, and it cannot change workflows.
 - The audit log is append-only through the application. Admins read it on the Audit page.
 - The patch, the title and the run URL of an early review come from outside. The agent reads the title as data, and the UI links only an `http` or `https` run URL. The run applies the patch with `git apply` and checks the tree before any repository command runs.
+- A personal token acts as its user, with the role of that user. Sayso checks the membership and the role of the user every 15 minutes, as for a session. A token expires after 90 days. A personal token cannot create a token or approve a CLI sign-in. Sayso stores only the SHA-256 of a token.
+- `sayso login` gets its token with a one-time code. The browser sends the code only to `127.0.0.1` on the port of the CLI. The code expires after 5 minutes and works once, and only with the verifier that the CLI keeps.
+- The local pack shows the global guidance, the repository guidance and the ledger of the open pull request to each signed-in user.
 - A service key is not a user and has no role. It can call only the operations in [docs/service-api.md](service-api.md). Every other operation refuses it with 403. Sayso stores only the SHA-256 of a key.

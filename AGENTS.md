@@ -47,3 +47,6 @@ One Go binary serves the api, worker and relay roles, and a separate agent image
 - profile: a named model choice for a stage, an ordered list of provider and model targets with parameters.
 - steering signal: a human action that shows the agent was wrong or incomplete.
 - mode: the per-repository setting that controls what Sayso publishes.
+- local pass: the review that a developer's coding agent runs on the developer's machine with the local pack: a sweep, then a challenge in a fresh subagent. Avoid: local review, pre-review, dry run.
+- local pack: the rules of the instance for one repository that the local pass reads: the contract, the guidance layers, the review skill, the effective .sayso.yml and the ledger of the open pull request. Avoid: bundle, export, config dump.
+- personal token: a token that belongs to one user and has that user's repository access, used by the sayso CLI. Avoid: user key, PAT, API key.

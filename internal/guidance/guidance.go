@@ -167,3 +167,19 @@ func Assemble(p runner.Prompts, overlayInstructions string, execution bool, stag
 	a.SHA256 = hex.EncodeToString(sum[:])
 	return a
 }
+
+// contractFiles are the files of the contract layer, in the order of
+// contractVersion in agent/src/prompts.ts.
+var contractFiles = []string{"contract.md", "plan.md", "probe.md", "sweep.md", "ledger.md", "review-exec.md", "review-noexec.md",
+	"challenge.md", "code-intel.md", "reply.md", "fix.md", "fix_check.md"}
+
+// ContractVersion is the version of the contract layer, as the agent
+// runtime records it for each round.
+func ContractVersion() string {
+	parts := make([]string, len(contractFiles))
+	for i, f := range contractFiles {
+		parts[i] = load(f)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
+	return hex.EncodeToString(sum[:])[:12]
+}

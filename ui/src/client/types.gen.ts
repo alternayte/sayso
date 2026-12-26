@@ -70,6 +70,21 @@ export type Assessment = {
     where_to_look: Array<WhereToLook>;
 };
 
+export type AuthorizeCliRequest = {
+    /**
+     * base64url of the SHA-256 of the verifier, without padding
+     */
+    challenge: string;
+    /**
+     * The machine that asks
+     */
+    name: string;
+};
+
+export type AuthorizeCliResponse = {
+    code: string;
+};
+
 export type CaseFile = {
     config_snapshot: unknown;
     exported_at: string;
@@ -188,6 +203,13 @@ export type ConnectionBody = {
     version: string;
 };
 
+export type CreatePersonalTokenRequest = {
+    /**
+     * Where the token is used, for example the name of the machine
+     */
+    name: string;
+};
+
 export type CreateServiceKeyRequest = {
     /**
      * Who uses the key, for example the name of the program
@@ -251,6 +273,10 @@ export type EarlyRequest = {
      * A commit that exists on GitHub
      */
     base_sha: string;
+    /**
+     * The branch of the patch. Without pull_request, Sayso uses the open pull request of this branch.
+     */
+    branch?: string;
     /**
      * The goal and the requirements of the change. The agent reads it as data, in place of a pull request description
      */
@@ -442,6 +468,11 @@ export type Evidence = {
     detail: string;
     kind: 'test' | 'trace' | 'call_path' | 'reasoning';
     test_path?: string;
+};
+
+export type ExchangeCliCodeRequest = {
+    code: string;
+    verifier: string;
 };
 
 export type ExtensionBody = {
@@ -695,6 +726,83 @@ export type InstallationBody = {
     suspended_at: string | null;
 };
 
+export type LocalBranchBody = {
+    /**
+     * The base branch of the open pull request, else the default branch
+     */
+    base_ref: string;
+    default_branch: string;
+    mode: string;
+    /**
+     * The open pull request of the branch
+     */
+    pull_request?: number;
+    repository: string;
+};
+
+export type LocalFinding = {
+    body: string;
+    category: string;
+    end_line: number;
+    /**
+     * S-<n>
+     */
+    id: string;
+    path: string;
+    pre_existing: boolean;
+    severity: string;
+    start_line: number;
+    status: string;
+    title: string;
+};
+
+export type LocalPack = {
+    base_sha: string;
+    block: boolean;
+    challenge_min_severity?: string;
+    contract_version: string;
+    execution: boolean;
+    global_version?: string;
+    ignore: Array<string>;
+    ledger: Array<LocalFinding>;
+    mode: string;
+    nits: string;
+    pull_request?: number;
+    repository: string;
+    repository_version?: string;
+    /**
+     * The SHA-256 of the pack without this field. The ETag of the response.
+     */
+    sha256: string;
+    skill: LocalSkill;
+    /**
+     * sweep and challenge
+     */
+    stages: {
+        [key: string]: LocalStage;
+    };
+    warnings: Array<string>;
+};
+
+export type LocalSkill = {
+    commit?: string;
+    /**
+     * The files of the skill folder by relative path. A repository skill has only SKILL.md: the other files are at the base commit.
+     */
+    files: {
+        [key: string]: string;
+    };
+    name: string;
+    path?: string;
+    source: 'repository' | 'skael' | 'builtin';
+    version?: string;
+};
+
+export type LocalStage = {
+    sha256: string;
+    text: string;
+};
+
 export type ManifestBody = {
     /**
      * The login of the organization, or of the person when personal is set
@@ -715,6 +823,32 @@ export type MeBody = {
     login: string;
     name: string;
     role: string;
+};
+
+export type NewPersonalTokenBody = {
+    created_at: string;
+    /**
+     * The token is past its expiry, by the clock of the server
+     */
+    expired: boolean;
+    expires_at: string;
+    id: string;
+    last_used_at: string | null;
+    /**
+     * The user of the token
+     */
+    login: string;
+    name: string;
+    /**
+     * The first characters of the token, to recognise it
+     */
+    prefix: string;
+    revoked_at: string | null;
+    revoked_by: string;
+    /**
+     * The token. Sayso shows it once and stores only its SHA-256.
+     */
+    token: string;
 };
 
 export type NewServiceKeyBody = {
@@ -743,6 +877,24 @@ export type OverrideBody = {
     at: string;
     login: string;
     reason: string;
+};
+
+export type PersonalTokenBody = {
+    created_at: string;
+    /**
+     * The token is past its expiry, by the clock of the server
+     */
+    expired: boolean;
+    expires_at: string;
+    id: string;
+    last_used_at: string | null;
+    name: string;
+    /**
+     * The first characters of the token, to recognise it
+     */
+    prefix: string;
+    revoked_at: string | null;
+    revoked_by: string;
 };
 
 export type PlanBody = {
@@ -1704,6 +1856,56 @@ export type ListAuditActionsResponses = {
 
 export type ListAuditActionsResponse = ListAuditActionsResponses[keyof ListAuditActionsResponses];
 
+export type AuthorizeCliData = {
+    body: AuthorizeCliRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/cli/authorizations';
+};
+
+export type AuthorizeCliErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type AuthorizeCliError = AuthorizeCliErrors[keyof AuthorizeCliErrors];
+
+export type AuthorizeCliResponses = {
+    /**
+     * Created
+     */
+    201: AuthorizeCliResponse;
+};
+
+export type AuthorizeCliResponse2 = AuthorizeCliResponses[keyof AuthorizeCliResponses];
+
+export type ExchangeCliCodeData = {
+    body: ExchangeCliCodeRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/cli/token';
+};
+
+export type ExchangeCliCodeErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ExchangeCliCodeError = ExchangeCliCodeErrors[keyof ExchangeCliCodeErrors];
+
+export type ExchangeCliCodeResponses = {
+    /**
+     * OK
+     */
+    200: NewPersonalTokenBody;
+};
+
+export type ExchangeCliCodeResponse = ExchangeCliCodeResponses[keyof ExchangeCliCodeResponses];
+
 export type ApplyConfigData = {
     body: ApplyInput;
     path?: never;
@@ -2221,6 +2423,78 @@ export type PutGuidanceResponses = {
 
 export type PutGuidanceResponse = PutGuidanceResponses[keyof PutGuidanceResponses];
 
+export type GetLocalBranchData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * owner/name
+         */
+        repository: string;
+        branch?: string;
+    };
+    url: '/api/v1/local/branch';
+};
+
+export type GetLocalBranchErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type GetLocalBranchError = GetLocalBranchErrors[keyof GetLocalBranchErrors];
+
+export type GetLocalBranchResponses = {
+    /**
+     * OK
+     */
+    200: LocalBranchBody;
+};
+
+export type GetLocalBranchResponse = GetLocalBranchResponses[keyof GetLocalBranchResponses];
+
+export type GetLocalPackData = {
+    body?: never;
+    headers?: {
+        'If-None-Match'?: string;
+    };
+    path?: never;
+    query: {
+        /**
+         * owner/name
+         */
+        repository: string;
+        /**
+         * The merge base of the change
+         */
+        base: string;
+        /**
+         * The open pull request whose ledger the pack holds
+         */
+        pull_request?: number;
+    };
+    url: '/api/v1/local/pack';
+};
+
+export type GetLocalPackErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type GetLocalPackError = GetLocalPackErrors[keyof GetLocalPackErrors];
+
+export type GetLocalPackResponses = {
+    /**
+     * OK
+     */
+    200: LocalPack;
+};
+
+export type GetLocalPackResponse = GetLocalPackResponses[keyof GetLocalPackResponses];
+
 export type ListMcpServersData = {
     body?: never;
     path?: never;
@@ -2376,6 +2650,83 @@ export type GetMeResponses = {
 };
 
 export type GetMeResponse = GetMeResponses[keyof GetMeResponses];
+
+export type ListPersonalTokensData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/personal-tokens';
+};
+
+export type ListPersonalTokensErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type ListPersonalTokensError = ListPersonalTokensErrors[keyof ListPersonalTokensErrors];
+
+export type ListPersonalTokensResponses = {
+    /**
+     * OK
+     */
+    200: Array<PersonalTokenBody>;
+};
+
+export type ListPersonalTokensResponse = ListPersonalTokensResponses[keyof ListPersonalTokensResponses];
+
+export type CreatePersonalTokenData = {
+    body: CreatePersonalTokenRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/personal-tokens';
+};
+
+export type CreatePersonalTokenErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type CreatePersonalTokenError = CreatePersonalTokenErrors[keyof CreatePersonalTokenErrors];
+
+export type CreatePersonalTokenResponses = {
+    /**
+     * Created
+     */
+    201: NewPersonalTokenBody;
+};
+
+export type CreatePersonalTokenResponse = CreatePersonalTokenResponses[keyof CreatePersonalTokenResponses];
+
+export type RevokePersonalTokenData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/personal-tokens/{id}/revoke';
+};
+
+export type RevokePersonalTokenErrors = {
+    /**
+     * Error
+     */
+    default: ErrorModel;
+};
+
+export type RevokePersonalTokenError = RevokePersonalTokenErrors[keyof RevokePersonalTokenErrors];
+
+export type RevokePersonalTokenResponses = {
+    /**
+     * OK
+     */
+    200: PersonalTokenBody;
+};
+
+export type RevokePersonalTokenResponse = RevokePersonalTokenResponses[keyof RevokePersonalTokenResponses];
 
 export type ListProfilesData = {
     body?: never;

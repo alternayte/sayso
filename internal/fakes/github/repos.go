@@ -598,3 +598,6 @@ func (f *Fake) Patch(repo string, files map[string]string) (base, tree string, p
 	}
 	return base, tree, patch
 }
+
+// Dir is the git directory of the repository, for a test that clones it.
+func (r *Repo) Dir() string { return r.dir }

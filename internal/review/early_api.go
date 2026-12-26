@@ -24,6 +24,7 @@ import (
 	"github.com/alternayte/sayso/internal/audit"
 	"github.com/alternayte/sayso/internal/auth"
 	"github.com/alternayte/sayso/internal/findings"
+	"github.com/alternayte/sayso/internal/repos"
 	"github.com/alternayte/sayso/internal/review/signals"
 )
 
@@ -46,6 +47,7 @@ type EarlyRequest struct {
 	PreviousID  string          `json:"previous_id,omitempty" doc:"The early review of an earlier attempt of the same run"`
 	PullRequest int             `json:"pull_request,omitempty" minimum:"1" doc:"The pull request that the patch will update"`
 	Description string          `json:"description,omitempty" maxLength:"20000" doc:"The goal and the requirements of the change. The agent reads it as data, in place of a pull request description"`
+	Branch      string          `json:"branch,omitempty" maxLength:"255" doc:"The branch of the patch. Without pull_request, Sayso uses the open pull request of this branch."`
 	Answers     []AnswerRequest `json:"answers,omitempty" maxItems:"50" doc:"Answers that contest findings of previous_id or of the pull request. The ledger stage checks each one against the code"`
 }
 
@@ -107,6 +109,11 @@ func requestHash(in EarlyRequest) string {
 	// upgrade finds its early review.
 	if in.Description != "" || len(in.Answers) > 0 {
 		parts = append(parts, in.Description, in.Answers)
+	}
+	// The branch joins the hash only when it is set, so a request from
+	// before the field keeps its hash.
+	if in.Branch != "" {
+		parts = append(parts, in.Branch)
 	}
 	b, _ := json.Marshal(parts)
 	sum := sha256.Sum256(b)
@@ -193,6 +200,20 @@ func (a *ServiceAPI) createEarly(ctx context.Context, key string, in EarlyReques
 	}
 	if mode != "comment" && mode != "gate" {
 		return EarlyCreated{}, huma.Error422UnprocessableEntity("the mode of " + full + " is " + mode + ": Sayso reviews a patch early only in comment or gate mode")
+	}
+	if u := auth.UserFrom(ctx); u != nil {
+		if err := a.canWrite(ctx, full, u.Login); err != nil {
+			return EarlyCreated{}, err
+		}
+	}
+	if in.PullRequest == 0 && in.Branch != "" {
+		repo, err := repos.New(a.Pool).ByFullName(ctx, full)
+		if err != nil {
+			return EarlyCreated{}, err
+		}
+		if in.PullRequest, _, err = a.openPull(ctx, repo, in.Branch); err != nil {
+			return EarlyCreated{}, err
+		}
 	}
 	if len(in.Patch) == 0 {
 		return EarlyCreated{}, huma.Error422UnprocessableEntity("the patch is empty")
@@ -373,6 +394,27 @@ func (a *ServiceAPI) startEarly(ctx context.Context, id, roundID, repoID uuid.UU
 }
 
 var errIdempotentRace = errors.New("idempotency key race")
+
+// canWrite refuses a person without write permission on the repository on
+// GitHub: an early review spends the budget as /sayso review does.
+func (a *ServiceAPI) canWrite(ctx context.Context, full, login string) error {
+	var inst int64
+	if err := a.Pool.QueryRow(ctx, `SELECT installation_id FROM repositories WHERE lower(full_name) = lower($1)`, full).Scan(&inst); err != nil {
+		return err
+	}
+	gh, err := a.Activities.GitHub(ctx, inst, full)
+	if err != nil {
+		return err
+	}
+	perm, err := gh.Client.Permission(ctx, gh.Token, gh.Inst, full, login)
+	if err != nil {
+		return err
+	}
+	if permissionRank[perm] < permissionRank["write"] {
+		return huma.Error403Forbidden("@" + login + " has " + perm + " permission on " + full + ": an early review needs write permission")
+	}
+	return nil
+}
 
 func (a *ServiceAPI) earlyResult(ctx context.Context, id uuid.UUID) (EarlyResult, error) {
 	e, err := a.early(ctx, id)

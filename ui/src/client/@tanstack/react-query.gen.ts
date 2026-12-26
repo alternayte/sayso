@@ -3,8 +3,8 @@
 import { type InfiniteData, infiniteQueryOptions, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { applyConfig, cancelEarlyReview, cancelRound, cancelServiceEarlyReview, createAppManifest, createEarlyReview, createMcpServer, createProvider, createServiceKey, createSetupSession, deleteAgentImage, deleteExtension, deleteFeed, deleteGrant, deleteMcpServer, deleteProfile, deleteProvider, deleteStore, deleteTeamRole, dismissFinding, exportCase, exportConfig, fixFindings, getAccess, getDiagnostics, getEarlyReview, getEffectiveConfig, getGithub, getGuidance, getMe, getRepository, getRepositoryGuidance, getReview, getRound, getRun, getRunArtifact, getRunEventPayload, getServiceConnection, getServiceHeadResult, getSettingHistory, getSetupChecklist, getSetupState, getSkills, getStatus, getUsage, listAgentImages, listAudit, listAuditActions, listEarlyReviews, listExtensions, listFeeds, listGithubDeliveries, listMcpServers, listProfiles, listProviderModels, listProviderPresets, listProviders, listRepositories, listReviews, listRunEvents, listServiceKeys, listSettings, listStores, type Options, planConfig, previewPrompt, putAgentImage, putExtension, putFeed, putGrant, putGuidance, putProfile, putRepositoryGuidance, putSetting, putSkael, putStore, putTeamRole, redeliverGithubDelivery, retryFailedCommand, revokeServiceKey, saveSteeringReview, setRepositoryFeeds, setRepositoryMcp, setRepositoryMode, setRepositoryProfiles, setRepositoryReview, steeringQueue, testFeed, testMcpServer, testProvider, testRunner, testSkael, testStore, updateMcpServer, updateProvider } from '../sdk.gen';
-import type { ApplyConfigData, ApplyConfigError, ApplyConfigResponse, CancelEarlyReviewData, CancelEarlyReviewError, CancelRoundData, CancelRoundError, CancelServiceEarlyReviewData, CancelServiceEarlyReviewError, CreateAppManifestData, CreateAppManifestError, CreateAppManifestResponse, CreateEarlyReviewData, CreateEarlyReviewError, CreateEarlyReviewResponse, CreateMcpServerData, CreateMcpServerError, CreateMcpServerResponse, CreateProviderData, CreateProviderError, CreateProviderResponse, CreateServiceKeyData, CreateServiceKeyError, CreateServiceKeyResponse, CreateSetupSessionData, CreateSetupSessionError, CreateSetupSessionResponse, DeleteAgentImageData, DeleteAgentImageError, DeleteAgentImageResponse, DeleteExtensionData, DeleteExtensionError, DeleteExtensionResponse, DeleteFeedData, DeleteFeedError, DeleteFeedResponse, DeleteGrantData, DeleteGrantError, DeleteGrantResponse, DeleteMcpServerData, DeleteMcpServerError, DeleteMcpServerResponse, DeleteProfileData, DeleteProfileError, DeleteProfileResponse, DeleteProviderData, DeleteProviderError, DeleteProviderResponse, DeleteStoreData, DeleteStoreError, DeleteStoreResponse, DeleteTeamRoleData, DeleteTeamRoleError, DeleteTeamRoleResponse, DismissFindingData, DismissFindingError, DismissFindingResponse, ExportCaseData, ExportCaseError, ExportCaseResponse, ExportConfigData, ExportConfigError, ExportConfigResponse, FixFindingsData, FixFindingsError, FixFindingsResponse, GetAccessData, GetAccessError, GetAccessResponse, GetDiagnosticsData, GetDiagnosticsError, GetDiagnosticsResponse, GetEarlyReviewData, GetEarlyReviewError, GetEarlyReviewResponse, GetEffectiveConfigData, GetEffectiveConfigError, GetEffectiveConfigResponse, GetGithubData, GetGithubError, GetGithubResponse, GetGuidanceData, GetGuidanceError, GetGuidanceResponse, GetMeData, GetMeError, GetMeResponse, GetRepositoryData, GetRepositoryError, GetRepositoryGuidanceData, GetRepositoryGuidanceError, GetRepositoryGuidanceResponse, GetRepositoryResponse, GetReviewData, GetReviewError, GetReviewResponse, GetRoundData, GetRoundError, GetRoundResponse, GetRunArtifactData, GetRunArtifactError, GetRunData, GetRunError, GetRunEventPayloadData, GetRunEventPayloadError, GetRunResponse, GetServiceConnectionData, GetServiceConnectionError, GetServiceConnectionResponse, GetServiceHeadResultData, GetServiceHeadResultError, GetServiceHeadResultResponse, GetSettingHistoryData, GetSettingHistoryError, GetSettingHistoryResponse, GetSetupChecklistData, GetSetupChecklistError, GetSetupChecklistResponse, GetSetupStateData, GetSetupStateError, GetSetupStateResponse, GetSkillsData, GetSkillsError, GetSkillsResponse, GetStatusData, GetStatusError, GetStatusResponse, GetUsageData, GetUsageError, GetUsageResponse, ListAgentImagesData, ListAgentImagesError, ListAgentImagesResponse, ListAuditActionsData, ListAuditActionsError, ListAuditActionsResponse, ListAuditData, ListAuditError, ListAuditResponse, ListEarlyReviewsData, ListEarlyReviewsError, ListEarlyReviewsResponse, ListExtensionsData, ListExtensionsError, ListExtensionsResponse, ListFeedsData, ListFeedsError, ListFeedsResponse, ListGithubDeliveriesData, ListGithubDeliveriesError, ListGithubDeliveriesResponse, ListMcpServersData, ListMcpServersError, ListMcpServersResponse, ListProfilesData, ListProfilesError, ListProfilesResponse, ListProviderModelsData, ListProviderModelsError, ListProviderModelsResponse, ListProviderPresetsData, ListProviderPresetsError, ListProviderPresetsResponse, ListProvidersData, ListProvidersError, ListProvidersResponse, ListRepositoriesData, ListRepositoriesError, ListRepositoriesResponse, ListReviewsData, ListReviewsError, ListReviewsResponse, ListRunEventsData, ListRunEventsError, ListRunEventsResponse, ListServiceKeysData, ListServiceKeysError, ListServiceKeysResponse, ListSettingsData, ListSettingsError, ListSettingsResponse, ListStoresData, ListStoresError, ListStoresResponse, PlanConfigData, PlanConfigError, PlanConfigResponse, PreviewPromptData, PreviewPromptError, PreviewPromptResponse, PutAgentImageData, PutAgentImageError, PutAgentImageResponse, PutExtensionData, PutExtensionError, PutExtensionResponse, PutFeedData, PutFeedError, PutFeedResponse, PutGrantData, PutGrantError, PutGrantResponse, PutGuidanceData, PutGuidanceError, PutGuidanceResponse, PutProfileData, PutProfileError, PutProfileResponse, PutRepositoryGuidanceData, PutRepositoryGuidanceError, PutRepositoryGuidanceResponse, PutSettingData, PutSettingError, PutSettingResponse, PutSkaelData, PutSkaelError, PutSkaelResponse, PutStoreData, PutStoreError, PutStoreResponse, PutTeamRoleData, PutTeamRoleError, PutTeamRoleResponse, RedeliverGithubDeliveryData, RedeliverGithubDeliveryError, RetryFailedCommandData, RetryFailedCommandError, RevokeServiceKeyData, RevokeServiceKeyError, RevokeServiceKeyResponse, SaveSteeringReviewData, SaveSteeringReviewError, SaveSteeringReviewResponse, SetRepositoryFeedsData, SetRepositoryFeedsError, SetRepositoryFeedsResponse, SetRepositoryMcpData, SetRepositoryMcpError, SetRepositoryMcpResponse, SetRepositoryModeData, SetRepositoryModeError, SetRepositoryModeResponse, SetRepositoryProfilesData, SetRepositoryProfilesError, SetRepositoryProfilesResponse, SetRepositoryReviewData, SetRepositoryReviewError, SetRepositoryReviewResponse, SteeringQueueData, SteeringQueueError, SteeringQueueResponse, TestFeedData, TestFeedError, TestFeedResponse2, TestMcpServerData, TestMcpServerError, TestMcpServerResponse, TestProviderData, TestProviderError, TestProviderResponse, TestRunnerData, TestRunnerError, TestRunnerResponse, TestSkaelData, TestSkaelError, TestSkaelResponse, TestStoreData, TestStoreError, TestStoreResponse, UpdateMcpServerData, UpdateMcpServerError, UpdateMcpServerResponse, UpdateProviderData, UpdateProviderError, UpdateProviderResponse } from '../types.gen';
+import { applyConfig, authorizeCli, cancelEarlyReview, cancelRound, cancelServiceEarlyReview, createAppManifest, createEarlyReview, createMcpServer, createPersonalToken, createProvider, createServiceKey, createSetupSession, deleteAgentImage, deleteExtension, deleteFeed, deleteGrant, deleteMcpServer, deleteProfile, deleteProvider, deleteStore, deleteTeamRole, dismissFinding, exchangeCliCode, exportCase, exportConfig, fixFindings, getAccess, getDiagnostics, getEarlyReview, getEffectiveConfig, getGithub, getGuidance, getLocalBranch, getLocalPack, getMe, getRepository, getRepositoryGuidance, getReview, getRound, getRun, getRunArtifact, getRunEventPayload, getServiceConnection, getServiceHeadResult, getSettingHistory, getSetupChecklist, getSetupState, getSkills, getStatus, getUsage, listAgentImages, listAudit, listAuditActions, listEarlyReviews, listExtensions, listFeeds, listGithubDeliveries, listMcpServers, listPersonalTokens, listProfiles, listProviderModels, listProviderPresets, listProviders, listRepositories, listReviews, listRunEvents, listServiceKeys, listSettings, listStores, type Options, planConfig, previewPrompt, putAgentImage, putExtension, putFeed, putGrant, putGuidance, putProfile, putRepositoryGuidance, putSetting, putSkael, putStore, putTeamRole, redeliverGithubDelivery, retryFailedCommand, revokePersonalToken, revokeServiceKey, saveSteeringReview, setRepositoryFeeds, setRepositoryMcp, setRepositoryMode, setRepositoryProfiles, setRepositoryReview, steeringQueue, testFeed, testMcpServer, testProvider, testRunner, testSkael, testStore, updateMcpServer, updateProvider } from '../sdk.gen';
+import type { ApplyConfigData, ApplyConfigError, ApplyConfigResponse, AuthorizeCliData, AuthorizeCliError, AuthorizeCliResponse2, CancelEarlyReviewData, CancelEarlyReviewError, CancelRoundData, CancelRoundError, CancelServiceEarlyReviewData, CancelServiceEarlyReviewError, CreateAppManifestData, CreateAppManifestError, CreateAppManifestResponse, CreateEarlyReviewData, CreateEarlyReviewError, CreateEarlyReviewResponse, CreateMcpServerData, CreateMcpServerError, CreateMcpServerResponse, CreatePersonalTokenData, CreatePersonalTokenError, CreatePersonalTokenResponse, CreateProviderData, CreateProviderError, CreateProviderResponse, CreateServiceKeyData, CreateServiceKeyError, CreateServiceKeyResponse, CreateSetupSessionData, CreateSetupSessionError, CreateSetupSessionResponse, DeleteAgentImageData, DeleteAgentImageError, DeleteAgentImageResponse, DeleteExtensionData, DeleteExtensionError, DeleteExtensionResponse, DeleteFeedData, DeleteFeedError, DeleteFeedResponse, DeleteGrantData, DeleteGrantError, DeleteGrantResponse, DeleteMcpServerData, DeleteMcpServerError, DeleteMcpServerResponse, DeleteProfileData, DeleteProfileError, DeleteProfileResponse, DeleteProviderData, DeleteProviderError, DeleteProviderResponse, DeleteStoreData, DeleteStoreError, DeleteStoreResponse, DeleteTeamRoleData, DeleteTeamRoleError, DeleteTeamRoleResponse, DismissFindingData, DismissFindingError, DismissFindingResponse, ExchangeCliCodeData, ExchangeCliCodeError, ExchangeCliCodeResponse, ExportCaseData, ExportCaseError, ExportCaseResponse, ExportConfigData, ExportConfigError, ExportConfigResponse, FixFindingsData, FixFindingsError, FixFindingsResponse, GetAccessData, GetAccessError, GetAccessResponse, GetDiagnosticsData, GetDiagnosticsError, GetDiagnosticsResponse, GetEarlyReviewData, GetEarlyReviewError, GetEarlyReviewResponse, GetEffectiveConfigData, GetEffectiveConfigError, GetEffectiveConfigResponse, GetGithubData, GetGithubError, GetGithubResponse, GetGuidanceData, GetGuidanceError, GetGuidanceResponse, GetLocalBranchData, GetLocalBranchError, GetLocalBranchResponse, GetLocalPackData, GetLocalPackError, GetLocalPackResponse, GetMeData, GetMeError, GetMeResponse, GetRepositoryData, GetRepositoryError, GetRepositoryGuidanceData, GetRepositoryGuidanceError, GetRepositoryGuidanceResponse, GetRepositoryResponse, GetReviewData, GetReviewError, GetReviewResponse, GetRoundData, GetRoundError, GetRoundResponse, GetRunArtifactData, GetRunArtifactError, GetRunData, GetRunError, GetRunEventPayloadData, GetRunEventPayloadError, GetRunResponse, GetServiceConnectionData, GetServiceConnectionError, GetServiceConnectionResponse, GetServiceHeadResultData, GetServiceHeadResultError, GetServiceHeadResultResponse, GetSettingHistoryData, GetSettingHistoryError, GetSettingHistoryResponse, GetSetupChecklistData, GetSetupChecklistError, GetSetupChecklistResponse, GetSetupStateData, GetSetupStateError, GetSetupStateResponse, GetSkillsData, GetSkillsError, GetSkillsResponse, GetStatusData, GetStatusError, GetStatusResponse, GetUsageData, GetUsageError, GetUsageResponse, ListAgentImagesData, ListAgentImagesError, ListAgentImagesResponse, ListAuditActionsData, ListAuditActionsError, ListAuditActionsResponse, ListAuditData, ListAuditError, ListAuditResponse, ListEarlyReviewsData, ListEarlyReviewsError, ListEarlyReviewsResponse, ListExtensionsData, ListExtensionsError, ListExtensionsResponse, ListFeedsData, ListFeedsError, ListFeedsResponse, ListGithubDeliveriesData, ListGithubDeliveriesError, ListGithubDeliveriesResponse, ListMcpServersData, ListMcpServersError, ListMcpServersResponse, ListPersonalTokensData, ListPersonalTokensError, ListPersonalTokensResponse, ListProfilesData, ListProfilesError, ListProfilesResponse, ListProviderModelsData, ListProviderModelsError, ListProviderModelsResponse, ListProviderPresetsData, ListProviderPresetsError, ListProviderPresetsResponse, ListProvidersData, ListProvidersError, ListProvidersResponse, ListRepositoriesData, ListRepositoriesError, ListRepositoriesResponse, ListReviewsData, ListReviewsError, ListReviewsResponse, ListRunEventsData, ListRunEventsError, ListRunEventsResponse, ListServiceKeysData, ListServiceKeysError, ListServiceKeysResponse, ListSettingsData, ListSettingsError, ListSettingsResponse, ListStoresData, ListStoresError, ListStoresResponse, PlanConfigData, PlanConfigError, PlanConfigResponse, PreviewPromptData, PreviewPromptError, PreviewPromptResponse, PutAgentImageData, PutAgentImageError, PutAgentImageResponse, PutExtensionData, PutExtensionError, PutExtensionResponse, PutFeedData, PutFeedError, PutFeedResponse, PutGrantData, PutGrantError, PutGrantResponse, PutGuidanceData, PutGuidanceError, PutGuidanceResponse, PutProfileData, PutProfileError, PutProfileResponse, PutRepositoryGuidanceData, PutRepositoryGuidanceError, PutRepositoryGuidanceResponse, PutSettingData, PutSettingError, PutSettingResponse, PutSkaelData, PutSkaelError, PutSkaelResponse, PutStoreData, PutStoreError, PutStoreResponse, PutTeamRoleData, PutTeamRoleError, PutTeamRoleResponse, RedeliverGithubDeliveryData, RedeliverGithubDeliveryError, RetryFailedCommandData, RetryFailedCommandError, RevokePersonalTokenData, RevokePersonalTokenError, RevokePersonalTokenResponse, RevokeServiceKeyData, RevokeServiceKeyError, RevokeServiceKeyResponse, SaveSteeringReviewData, SaveSteeringReviewError, SaveSteeringReviewResponse, SetRepositoryFeedsData, SetRepositoryFeedsError, SetRepositoryFeedsResponse, SetRepositoryMcpData, SetRepositoryMcpError, SetRepositoryMcpResponse, SetRepositoryModeData, SetRepositoryModeError, SetRepositoryModeResponse, SetRepositoryProfilesData, SetRepositoryProfilesError, SetRepositoryProfilesResponse, SetRepositoryReviewData, SetRepositoryReviewError, SetRepositoryReviewResponse, SteeringQueueData, SteeringQueueError, SteeringQueueResponse, TestFeedData, TestFeedError, TestFeedResponse2, TestMcpServerData, TestMcpServerError, TestMcpServerResponse, TestProviderData, TestProviderError, TestProviderResponse, TestRunnerData, TestRunnerError, TestRunnerResponse, TestSkaelData, TestSkaelError, TestSkaelResponse, TestStoreData, TestStoreError, TestStoreResponse, UpdateMcpServerData, UpdateMcpServerError, UpdateMcpServerResponse, UpdateProviderData, UpdateProviderError, UpdateProviderResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -238,6 +238,42 @@ export const listAuditActionsOptions = (options?: Options<ListAuditActionsData>)
     },
     queryKey: listAuditActionsQueryKey(options)
 });
+
+/**
+ * Approve a CLI sign-in
+ *
+ * Returns a one-time code. The browser gives it to the CLI on its loopback port, and the CLI swaps it and its verifier for a personal token.
+ */
+export const authorizeCliMutation = (options?: Partial<Options<AuthorizeCliData>>): UseMutationOptions<AuthorizeCliResponse2, AuthorizeCliError, Options<AuthorizeCliData>> => {
+    const mutationOptions: UseMutationOptions<AuthorizeCliResponse2, AuthorizeCliError, Options<AuthorizeCliData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await authorizeCli({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Swap a CLI sign-in code for a personal token
+ */
+export const exchangeCliCodeMutation = (options?: Partial<Options<ExchangeCliCodeData>>): UseMutationOptions<ExchangeCliCodeResponse, ExchangeCliCodeError, Options<ExchangeCliCodeData>> => {
+    const mutationOptions: UseMutationOptions<ExchangeCliCodeResponse, ExchangeCliCodeError, Options<ExchangeCliCodeData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await exchangeCliCode({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
 
 export const applyConfigMutation = (options?: Partial<Options<ApplyConfigData>>): UseMutationOptions<ApplyConfigResponse, ApplyConfigError, Options<ApplyConfigData>> => {
     const mutationOptions: UseMutationOptions<ApplyConfigResponse, ApplyConfigError, Options<ApplyConfigData>> = {
@@ -527,6 +563,46 @@ export const putGuidanceMutation = (options?: Partial<Options<PutGuidanceData>>)
     return mutationOptions;
 };
 
+export const getLocalBranchQueryKey = (options: Options<GetLocalBranchData>) => createQueryKey('getLocalBranch', options);
+
+/**
+ * Read what to review a branch against
+ *
+ * Returns the mode, the open pull request of the branch and its base branch.
+ */
+export const getLocalBranchOptions = (options: Options<GetLocalBranchData>) => queryOptions<GetLocalBranchResponse, GetLocalBranchError, GetLocalBranchResponse, ReturnType<typeof getLocalBranchQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getLocalBranch({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getLocalBranchQueryKey(options)
+});
+
+export const getLocalPackQueryKey = (options: Options<GetLocalPackData>) => createQueryKey('getLocalPack', options);
+
+/**
+ * Read the local pack
+ *
+ * Returns the rules of the instance for one repository at a base commit. With If-None-Match and the same pack, the answer is 304.
+ */
+export const getLocalPackOptions = (options: Options<GetLocalPackData>) => queryOptions<GetLocalPackResponse, GetLocalPackError, GetLocalPackResponse, ReturnType<typeof getLocalPackQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getLocalPack({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getLocalPackQueryKey(options)
+});
+
 export const listMcpServersQueryKey = (options?: Options<ListMcpServersData>) => createQueryKey('listMcpServers', options);
 
 export const listMcpServersOptions = (options?: Options<ListMcpServersData>) => queryOptions<ListMcpServersResponse, ListMcpServersError, ListMcpServersResponse, ReturnType<typeof listMcpServersQueryKey>>({
@@ -612,6 +688,58 @@ export const getMeOptions = (options?: Options<GetMeData>) => queryOptions<GetMe
     },
     queryKey: getMeQueryKey(options)
 });
+
+export const listPersonalTokensQueryKey = (options?: Options<ListPersonalTokensData>) => createQueryKey('listPersonalTokens', options);
+
+/**
+ * List my personal tokens
+ */
+export const listPersonalTokensOptions = (options?: Options<ListPersonalTokensData>) => queryOptions<ListPersonalTokensResponse, ListPersonalTokensError, ListPersonalTokensResponse, ReturnType<typeof listPersonalTokensQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listPersonalTokens({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listPersonalTokensQueryKey(options)
+});
+
+/**
+ * Create a personal token
+ */
+export const createPersonalTokenMutation = (options?: Partial<Options<CreatePersonalTokenData>>): UseMutationOptions<CreatePersonalTokenResponse, CreatePersonalTokenError, Options<CreatePersonalTokenData>> => {
+    const mutationOptions: UseMutationOptions<CreatePersonalTokenResponse, CreatePersonalTokenError, Options<CreatePersonalTokenData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createPersonalToken({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Revoke one of my personal tokens
+ */
+export const revokePersonalTokenMutation = (options?: Partial<Options<RevokePersonalTokenData>>): UseMutationOptions<RevokePersonalTokenResponse, RevokePersonalTokenError, Options<RevokePersonalTokenData>> => {
+    const mutationOptions: UseMutationOptions<RevokePersonalTokenResponse, RevokePersonalTokenError, Options<RevokePersonalTokenData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await revokePersonalToken({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
 
 export const listProfilesQueryKey = (options?: Options<ListProfilesData>) => createQueryKey('listProfiles', options);
 

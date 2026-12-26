@@ -265,6 +265,39 @@
         ],
         "type": "object"
       },
+      "Authorize-cliRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "description": "base64url of the SHA-256 of the verifier, without padding",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "type": "string"
+          },
+          "name": {
+            "description": "The machine that asks",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "challenge"
+        ],
+        "type": "object"
+      },
+      "Authorize-cliResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
       "CaseFile": {
         "additionalProperties": false,
         "properties": {
@@ -676,6 +709,21 @@
         ],
         "type": "object"
       },
+      "Create-personal-tokenRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Where the token is used, for example the name of the machine",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "Create-service-keyRequest": {
         "additionalProperties": false,
         "properties": {
@@ -869,6 +917,11 @@
           "base_sha": {
             "description": "A commit that exists on GitHub",
             "pattern": "^[0-9a-f]{40}$",
+            "type": "string"
+          },
+          "branch": {
+            "description": "The branch of the patch. Without pull_request, Sayso uses the open pull request of this branch.",
+            "maxLength": 255,
             "type": "string"
           },
           "description": {
@@ -1388,6 +1441,26 @@
         "required": [
           "kind",
           "detail"
+        ],
+        "type": "object"
+      },
+      "Exchange-cli-codeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "verifier": {
+            "maxLength": 128,
+            "minLength": 43,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "verifier"
         ],
         "type": "object"
       },
@@ -2196,6 +2269,228 @@
         ],
         "type": "object"
       },
+      "LocalBranchBody": {
+        "additionalProperties": false,
+        "properties": {
+          "base_ref": {
+            "description": "The base branch of the open pull request, else the default branch",
+            "type": "string"
+          },
+          "default_branch": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "pull_request": {
+            "description": "The open pull request of the branch",
+            "format": "int64",
+            "type": "integer"
+          },
+          "repository": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "mode",
+          "default_branch",
+          "base_ref"
+        ],
+        "type": "object"
+      },
+      "LocalFinding": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "end_line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "S-\u003cn\u003e",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "pre_existing": {
+            "type": "boolean"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "start_line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "severity",
+          "category",
+          "title",
+          "body",
+          "path",
+          "start_line",
+          "end_line",
+          "pre_existing"
+        ],
+        "type": "object"
+      },
+      "LocalPack": {
+        "additionalProperties": false,
+        "properties": {
+          "base_sha": {
+            "type": "string"
+          },
+          "block": {
+            "type": "boolean"
+          },
+          "challenge_min_severity": {
+            "type": "string"
+          },
+          "contract_version": {
+            "type": "string"
+          },
+          "execution": {
+            "type": "boolean"
+          },
+          "global_version": {
+            "type": "string"
+          },
+          "ignore": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ledger": {
+            "items": {
+              "$ref": "#/components/schemas/LocalFinding"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "nits": {
+            "type": "string"
+          },
+          "pull_request": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "repository_version": {
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The SHA-256 of the pack without this field. The ETag of the response.",
+            "type": "string"
+          },
+          "skill": {
+            "$ref": "#/components/schemas/LocalSkill"
+          },
+          "stages": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LocalStage"
+            },
+            "description": "sweep and challenge",
+            "type": "object"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "repository",
+          "mode",
+          "base_sha",
+          "contract_version",
+          "execution",
+          "ignore",
+          "nits",
+          "block",
+          "skill",
+          "stages",
+          "ledger",
+          "warnings",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "LocalSkill": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "type": "string"
+          },
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The files of the skill folder by relative path. A repository skill has only SKILL.md: the other files are at the base commit.",
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "repository",
+              "skael",
+              "builtin"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "name",
+          "files"
+        ],
+        "type": "object"
+      },
+      "LocalStage": {
+        "additionalProperties": false,
+        "properties": {
+          "sha256": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "sha256"
+        ],
+        "type": "object"
+      },
       "ManifestBody": {
         "additionalProperties": false,
         "properties": {
@@ -2248,6 +2543,72 @@
           "login",
           "name",
           "role"
+        ],
+        "type": "object"
+      },
+      "NewPersonalTokenBody": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expired": {
+            "description": "The token is past its expiry, by the clock of the server",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "login": {
+            "description": "The user of the token",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "prefix": {
+            "description": "The first characters of the token, to recognise it",
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_by": {
+            "type": "string"
+          },
+          "token": {
+            "description": "The token. Sayso shows it once and stores only its SHA-256.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "login",
+          "token",
+          "id",
+          "name",
+          "prefix",
+          "created_at",
+          "expires_at",
+          "last_used_at",
+          "revoked_at",
+          "revoked_by",
+          "expired"
         ],
         "type": "object"
       },
@@ -2332,6 +2693,62 @@
           "login",
           "reason",
           "at"
+        ],
+        "type": "object"
+      },
+      "PersonalTokenBody": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expired": {
+            "description": "The token is past its expiry, by the clock of the server",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "prefix": {
+            "description": "The first characters of the token, to recognise it",
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revoked_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prefix",
+          "created_at",
+          "expires_at",
+          "last_used_at",
+          "revoked_at",
+          "revoked_by",
+          "expired"
         ],
         "type": "object"
       },
@@ -5073,6 +5490,89 @@
         ]
       }
     },
+    "/api/v1/cli/authorizations": {
+      "post": {
+        "description": "Returns a one-time code. The browser gives it to the CLI on its loopback port, and the CLI swaps it and its verifier for a personal token.",
+        "operationId": "authorize-cli",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Authorize-cliRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Authorize-cliResponse"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Approve a CLI sign-in",
+        "tags": [
+          "personal tokens"
+        ]
+      }
+    },
+    "/api/v1/cli/token": {
+      "post": {
+        "operationId": "exchange-cli-code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Exchange-cli-codeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewPersonalTokenBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Swap a CLI sign-in code for a personal token",
+        "tags": [
+          "personal tokens"
+        ]
+      }
+    },
     "/api/v1/config/apply": {
       "post": {
         "operationId": "apply-config",
@@ -5820,6 +6320,143 @@
         ]
       }
     },
+    "/api/v1/local/branch": {
+      "get": {
+        "description": "Returns the mode, the open pull request of the branch and its base branch.",
+        "operationId": "get-local-branch",
+        "parameters": [
+          {
+            "description": "owner/name",
+            "explode": false,
+            "in": "query",
+            "name": "repository",
+            "required": true,
+            "schema": {
+              "description": "owner/name",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "branch",
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalBranchBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read what to review a branch against",
+        "tags": [
+          "local pass"
+        ]
+      }
+    },
+    "/api/v1/local/pack": {
+      "get": {
+        "description": "Returns the rules of the instance for one repository at a base commit. With If-None-Match and the same pack, the answer is 304.",
+        "operationId": "get-local-pack",
+        "parameters": [
+          {
+            "description": "owner/name",
+            "explode": false,
+            "in": "query",
+            "name": "repository",
+            "required": true,
+            "schema": {
+              "description": "owner/name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The merge base of the change",
+            "explode": false,
+            "in": "query",
+            "name": "base",
+            "required": true,
+            "schema": {
+              "description": "The merge base of the change",
+              "pattern": "^[0-9a-f]{40}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The open pull request whose ledger the pack holds",
+            "explode": false,
+            "in": "query",
+            "name": "pull_request",
+            "schema": {
+              "description": "The open pull request whose ledger the pack holds",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalPack"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the local pack",
+        "tags": [
+          "local pass"
+        ]
+      }
+    },
     "/api/v1/mcp-servers": {
       "get": {
         "operationId": "list-mcp-servers",
@@ -6042,6 +6679,120 @@
         },
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/personal-tokens": {
+      "get": {
+        "operationId": "list-personal-tokens",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PersonalTokenBody"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List my personal tokens",
+        "tags": [
+          "personal tokens"
+        ]
+      },
+      "post": {
+        "operationId": "create-personal-token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Create-personal-tokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewPersonalTokenBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Create a personal token",
+        "tags": [
+          "personal tokens"
+        ]
+      }
+    },
+    "/api/v1/personal-tokens/{id}/revoke": {
+      "post": {
+        "operationId": "revoke-personal-token",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalTokenBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Revoke one of my personal tokens",
+        "tags": [
+          "personal tokens"
         ]
       }
     },

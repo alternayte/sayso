@@ -54,6 +54,7 @@ var tokenPatterns = []struct {
 	// A service key first: its random body can hold the text of another
 	// pattern, which would split it.
 	{regexp.MustCompile(`sayso_sk_[A-Za-z0-9_-]{20,}`), "service_key"},
+	{regexp.MustCompile(`sayso_pt_[A-Za-z0-9_-]{20,}`), "personal_token"},
 	{regexp.MustCompile(`srt_[A-Za-z0-9_-]{20,}`), "run_token"},
 	{regexp.MustCompile(`gh[suop]_[A-Za-z0-9]{20,}`), "github_token"},
 	{regexp.MustCompile(`github_pat_[A-Za-z0-9_]{20,}`), "github_token"},
