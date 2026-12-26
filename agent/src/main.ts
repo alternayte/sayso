@@ -312,7 +312,7 @@ export async function run(): Promise<number> {
     const ws = await prepare(spec, work, (name) => api.patch(name));
     const outcome = await stages(spec, ws, token, events, abort.signal);
     clearTimeout(deadline);
-    await uploadArtifacts(api, ws.head, work);
+    await uploadArtifacts(api, ws.head, work, events);
     if (outcome.result?.skael_manifest)
       await api.artifact(
         "manifest.json",
@@ -789,6 +789,7 @@ async function uploadArtifacts(
   api: RunnerClient,
   headDir: string,
   root: string,
+  events: EventStream,
 ): Promise<void> {
   const dir = sessionsDir(root);
   if (existsSync(dir)) {
@@ -809,11 +810,21 @@ async function uploadArtifacts(
   }
   const tests = join(headDir, ".sayso-tests");
   for (const rel of testFiles(headDir, 1 << 20))
-    await api.artifact(
-      `tests/${rel}`,
-      readFileSync(join(tests, rel)),
-      "text/plain",
-    );
+    try {
+      await api.artifact(
+        `tests/${rel}`,
+        readFileSync(join(tests, rel)),
+        "text/plain",
+      );
+    } catch (e) {
+      // A finished review is worth more than a copy of one proof test.
+      events.emit({
+        type: "note",
+        name: "test_not_stored",
+        status: "failed",
+        preview: `${rel}: ${e instanceof Error ? e.message : String(e)}`,
+      });
+    }
 }
 
 if (

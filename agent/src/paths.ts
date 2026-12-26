@@ -56,10 +56,17 @@ export function toolPaths(input: string, cwd: string): string[] {
   ];
 }
 
+/** The folders that a build or an install fills. They hold no proof test. */
+const builtFolders = new Set(["bin", "obj", "node_modules", "__pycache__"]);
+
+/** The paths that the runner API takes below tests/ (artifactName in internal/runner/api.go). */
+const uploadable = /^(?!.*\.\.)[A-Za-z0-9._/-]{1,200}$/;
+
 /**
  * testFiles lists the files of <head>/.sayso-tests to upload, as paths
  * relative to it. The directory and its entries come from the pull
  * request, so a symlink anywhere, also the directory itself, is skipped.
+ * Build output is skipped too, and a name that the runner API refuses.
  */
 export function testFiles(headDir: string, maxBytes: number): string[] {
   const dir = join(headDir, ".sayso-tests");
@@ -76,8 +83,11 @@ export function testFiles(headDir: string, maxBytes: number): string[] {
       const p = join(d, n);
       const s = lstatSync(p);
       if (s.isSymbolicLink() || !inside(p, dir)) continue;
-      if (s.isDirectory()) walk(p);
-      else if (s.isFile() && s.size < maxBytes) out.push(relative(dir, p));
+      const rel = relative(dir, p);
+      if (s.isDirectory()) {
+        if (!builtFolders.has(n)) walk(p);
+      } else if (s.isFile() && s.size < maxBytes && uploadable.test(rel))
+        out.push(rel);
     }
   };
   walk(dir);
