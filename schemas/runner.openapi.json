@@ -545,12 +545,20 @@
       "LedgerEntry": {
         "additionalProperties": false,
         "properties": {
+          "body": {
+            "description": "What is wrong, as the finding says it.",
+            "type": "string"
+          },
           "category": {
             "type": "string"
           },
           "end_line": {
             "format": "int64",
             "type": "integer"
+          },
+          "evidence": {
+            "description": "The evidence at the commit where the finding was raised.",
+            "type": "string"
           },
           "id": {
             "description": "S-\u003cseq\u003e",

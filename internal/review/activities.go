@@ -467,8 +467,7 @@ func (a *Activities) ResolveConfig(ctx context.Context, roundID uuid.UUID) error
 		if f.Status != findings.StatusOpen {
 			continue
 		}
-		e := runner.LedgerEntry{ID: f.Label(), Severity: f.Severity, Category: f.Category, Title: f.Title, Path: f.Path,
-			StartLine: f.StartLine, EndLine: f.EndLine, Status: f.Status}
+		e := ledgerEntry(f)
 		if f.CommentID != nil {
 			var thread []runner.Comment
 			for _, c := range comments {

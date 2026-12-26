@@ -184,6 +184,10 @@ export function ledgerInput(spec: Spec, r: RoundInput): string {
   for (const l of spec.ledger) {
     parts.push(
       `- ${l.id} [${l.status}] ${l.severity} ${l.category}: ${l.title} (${l.path}:${l.start_line}-${l.end_line})` +
+        (l.body ? `\n  What is wrong: ${l.body}` : "") +
+        (l.evidence
+          ? `\n  Evidence at the commit that raised it: ${l.evidence}`
+          : "") +
         (l.last_human_reply
           ? `\n  Last human reply: ${l.last_human_reply}`
           : "") +

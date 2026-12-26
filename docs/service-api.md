@@ -54,7 +54,7 @@ The result is the newest round on that head:
 | `risk` | `low`, `medium`, `high` or `critical`. |
 | `override` | When a maintainer used `/sayso override`: the login, the reason and the time. The check is then `success`, and the verdict stays as it was. |
 | `round_url` | The round page. |
-| `findings` | Each open finding of the ledger, also one that this round did not check, and each finding that this round closed. |
+| `findings` | Each open finding of the ledger, also one that this round did not check, and each finding that this round closed. A posted early review also closes what its earlier attempts closed. |
 
 Each finding has `id` (`S-<n>`), `status`, `severity`, `category`, `blocking`, `pre_existing`, `evidence` (`kind`, `detail`, `test_path`), `challenge` (`outcome`, `reason`), `path`, `start_line`, `end_line`, `title` and `body`.
 

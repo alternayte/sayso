@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { assemble } from "./prompts.js";
 import type { Spec } from "./protocol/index.js";
 import { builtinTools } from "./main.js";
+import { ledgerInput } from "./stages.js";
 import { validateFinding } from "./validate.js";
 
 function spec(over: Partial<Spec> = {}): Spec {
@@ -173,4 +174,35 @@ describe("assembled prompt parity", () => {
       expect(assemble(s, stage, f.skill).text).toBe(want);
     }
   });
+});
+
+// A title alone does not say when a finding is fixed: with it, the model kept
+// a repaired finding open.
+test("the ledger stage gets the text and the evidence of each finding", () => {
+  const input = ledgerInput(
+    spec({
+      ledger: [
+        {
+          id: "S-8",
+          status: "open",
+          severity: "major",
+          category: "performance",
+          title: "Import has no cap",
+          body: "The import loads the full catalog.",
+          evidence: "Handle reads all titles.",
+          path: "import.go",
+          start_line: 1,
+          end_line: 2,
+        },
+      ],
+    }),
+    {
+      stat: "",
+      files: [],
+      diff: { text: "", omitted: [], byFile: new Map() },
+      commits: [],
+    } as unknown as Parameters<typeof ledgerInput>[1],
+  );
+  expect(input).toContain("What is wrong: The import loads the full catalog.");
+  expect(input).toContain("Handle reads all titles.");
 });

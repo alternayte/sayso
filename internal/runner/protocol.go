@@ -88,6 +88,8 @@ type LedgerEntry struct {
 	Severity       string `json:"severity"`
 	Category       string `json:"category"`
 	Title          string `json:"title"`
+	Body           string `json:"body,omitempty" doc:"What is wrong, as the finding says it."`
+	Evidence       string `json:"evidence,omitempty" doc:"The evidence at the commit where the finding was raised."`
 	Path           string `json:"path"`
 	StartLine      int    `json:"start_line"`
 	EndLine        int    `json:"end_line"`
