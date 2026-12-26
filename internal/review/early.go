@@ -209,8 +209,7 @@ func (a *Activities) ResolveEarlyConfig(ctx context.Context, earlyID uuid.UUID) 
 	entries := []runner.LedgerEntry{}
 	for _, f := range ledger {
 		if f.Status == findings.StatusOpen {
-			e := runner.LedgerEntry{ID: f.Label(), Severity: f.Severity, Category: f.Category, Title: f.Title, Path: f.Path,
-				StartLine: f.StartLine, EndLine: f.EndLine, Status: f.Status}
+			e := ledgerEntry(f)
 			if f.Answer != nil && f.Answer.Outcome == "" {
 				e.LastAppReply, e.LastAppReplyBy = f.Answer.Claim(), f.Answer.By
 			}
@@ -542,6 +541,40 @@ func humanStatus(s string) bool {
 	return s == findings.StatusDismissed || s == findings.StatusConceded || s == findings.StatusResolvedByHuman
 }
 
+// carryEvents gives the finding "to" of a pull request the events that the
+// earlier attempts wrote on the copies behind "from". The posted round stands
+// for those attempts, so the events get its ID. The attempts keep their own
+// events, because their results stay readable.
+func carryEvents(ctx context.Context, tx pgx.Tx, from, to, roundID uuid.UUID) error {
+	rows, err := tx.Query(ctx, `
+		WITH RECURSIVE copies AS (
+			SELECT source_id AS id FROM findings WHERE id = $1
+			UNION
+			SELECT f.source_id FROM findings f JOIN copies c ON f.id = c.id WHERE c.id <> $2)
+		SELECT e.actor, e.type, e.reason, e.at FROM finding_events e JOIN copies c ON c.id = e.finding_id
+		WHERE c.id <> $2 AND NOT EXISTS (SELECT 1 FROM finding_events x WHERE x.finding_id = $2 AND x.type = e.type AND x.at = e.at)
+		ORDER BY e.at, e.id`, from, to)
+	if err != nil {
+		return err
+	}
+	type event struct {
+		Actor, Type string
+		Reason      *string
+		At          time.Time
+	}
+	events, err := pgx.CollectRows(rows, pgx.RowToStructByPos[event])
+	if err != nil {
+		return err
+	}
+	for _, e := range events {
+		if _, err := tx.Exec(ctx, `INSERT INTO finding_events (id, finding_id, round_id, actor, type, reason, at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			uuid.Must(uuid.NewV7()), to, roundID, e.Actor, e.Type, e.Reason, e.At); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // postEarly makes a finished early review the round of a pull request
 // head (issue #40). The round moves to the review of the pull request with
 // the real head commit. Each finding that the early review copied from the
@@ -651,6 +684,9 @@ func postEarly(ctx context.Context, tx pgx.Tx, earlyID, pullReview uuid.UUID, he
 				FROM findings f WHERE p.id = $1 AND f.id = $2`, p.ID, f.ID, head, roundID); err != nil {
 				return roundID, err
 			}
+			if err := carryEvents(ctx, tx, f.ID, p.ID, roundID); err != nil {
+				return roundID, err
+			}
 			if _, err := tx.Exec(ctx, `UPDATE finding_events SET finding_id = $2 WHERE finding_id = $1 AND round_id = $3`, f.ID, p.ID, roundID); err != nil {
 				return roundID, err
 			}
@@ -669,6 +705,9 @@ func postEarly(ctx context.Context, tx pgx.Tx, earlyID, pullReview uuid.UUID, he
 		}
 		taken[seq] = true
 		top = max(top, seq)
+		if err := carryEvents(ctx, tx, f.ID, f.ID, roundID); err != nil {
+			return roundID, err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE findings SET review_id = $2, seq = $3, commit_sha = $4, source_id = NULL, updated_at = now() WHERE id = $1`,
 			f.ID, pullReview, seq, head); err != nil {
 			return roundID, err

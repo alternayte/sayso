@@ -169,8 +169,16 @@ export type Impact = {
 };
 
 export type LedgerEntry = {
+    /**
+     * What is wrong, as the finding says it.
+     */
+    body?: string;
     category: string;
     end_line: number;
+    /**
+     * The evidence at the commit where the finding was raised.
+     */
+    evidence?: string;
     /**
      * S-<seq>
      */

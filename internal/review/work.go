@@ -198,7 +198,7 @@ func (a *Activities) PrepareWork(ctx context.Context, id uuid.UUID) error {
 				}
 			}
 		}
-		entry := runner.LedgerEntry{ID: f.Label(), Severity: f.Severity, Category: f.Category, Title: f.Title, Path: f.Path, StartLine: f.StartLine, EndLine: f.EndLine, Status: f.Status}
+		entry := ledgerEntry(*f)
 		setReplies(&entry, thread, a.appLogin(ctx))
 		entries = append(entries, entry)
 		targets = append(targets, runner.FixTarget{Finding: entry, Thread: thread})
@@ -598,6 +598,13 @@ func patchPath(name string) (string, bool) {
 		}
 	}
 	return name, true
+}
+
+// ledgerEntry has the text and the evidence of the finding. A title alone
+// does not say when the finding is fixed.
+func ledgerEntry(f findings.Finding) runner.LedgerEntry {
+	return runner.LedgerEntry{ID: f.Label(), Severity: f.Severity, Category: f.Category, Title: f.Title, Body: f.Body, Evidence: f.Evidence.Detail,
+		Path: f.Path, StartLine: f.StartLine, EndLine: f.EndLine, Status: f.Status}
 }
 
 // setReplies sets the last reply of a person and the last reply of

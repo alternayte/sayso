@@ -408,6 +408,9 @@ func TestEarlyReviewAnswers(t *testing.T) {
 	mu.Lock()
 	spec := specs[len(specs)-1]
 	mu.Unlock()
+	if len(spec.Ledger) != 1 || spec.Ledger[0].Body != confirmedBlocker().Body || spec.Ledger[0].Evidence != "TestSplitRemainder fails." {
+		t.Fatalf("the ledger entry does not say what is wrong: %+v", spec.Ledger)
+	}
 	if spec.PullRequest.Body != "Goal: Split keeps the remainder." || len(spec.Ledger) != 1 || spec.Ledger[0].LastAppReplyBy == "" ||
 		spec.Ledger[0].LastAppReply != "The caller adds the remainder. Code lines: pay/charge.go:41." {
 		t.Fatalf("spec: %q %+v", spec.PullRequest.Body, spec.Ledger)
@@ -433,6 +436,46 @@ func TestEarlyReviewAnswers(t *testing.T) {
 	waitFor(t, 60*time.Second, "the posted early review", func() bool { return e.headResult(t, c, pr.Number, e.head(pr.Number)).Status == "done" })
 	if r := e.headResult(t, c, pr.Number, e.head(pr.Number)); len(r.Findings) != 1 || r.Findings[0].Answer == nil || r.Findings[0].Answer.Outcome != "withdrawn" {
 		t.Fatalf("the head after the post: %+v", r.Findings)
+	}
+}
+
+// A finding of the pull request that an attempt before the last one fixed
+// is fixed on the head that gets the last attempt.
+func TestEarlyReviewFixedBeforeTheLastAttempt(t *testing.T) {
+	s := &earlyScript{pull: withFindings(confirmedBlocker())}
+	e := start(t, s.script, nil)
+	c, _ := e.serviceKey(t, "factoree")
+	pr := e.openWith(t, splitFile("func Split() {}", "// a"))
+	waitFor(t, 60*time.Second, "round 1", func() bool { return e.rounds(t, "acme/payments", pr.Number, "done") == 1 })
+	old := e.head(pr.Number)
+
+	fixed := lookGood()
+	fixed.LedgerUpdates = []runner.LedgerUpdate{{FindingID: "S-1", Status: "fixed", Reason: "The remainder is added."}}
+	s.set(fixed)
+	body := e.earlyBody(splitFile("func Split() { add() }", "// a"), "Split v2")
+	body["pull_request"] = pr.Number
+	first, _ := e.requestEarly(t, c, "run-8/1", body)
+	e.waitEarly(t, c, first.ID)
+
+	s.set(nil)
+	files := splitFile("func Split() { add() }", "// a", "// b")
+	body = e.earlyBody(files, "Split v3")
+	body["pull_request"], body["previous_id"] = pr.Number, first.ID
+	last, _ := e.requestEarly(t, c, "run-8/2", body)
+	e.waitEarly(t, c, last.ID)
+	e.push(t, pr.Number, files)
+	waitFor(t, 60*time.Second, "the posted early review", func() bool {
+		return e.Count(t, `SELECT count(*) FROM early_reviews WHERE published_at IS NOT NULL`) == 1
+	})
+
+	if r := e.headResult(t, c, pr.Number, e.head(pr.Number)); len(r.Findings) != 1 || r.Findings[0].ID != "S-1" || r.Findings[0].Status != "fixed" || r.Findings[0].Blocking {
+		t.Fatalf("the new head: %+v", r.Findings)
+	}
+	if r := e.headResult(t, c, pr.Number, old); len(r.Findings) != 1 || r.Findings[0].Status != "open" {
+		t.Fatalf("the old head: %+v", r.Findings)
+	}
+	if r := e.earlyResult(t, c, first.ID); len(r.Findings) != 1 || r.Findings[0].Status != "fixed" {
+		t.Fatalf("the first attempt: %+v", r.Findings)
 	}
 }
 
