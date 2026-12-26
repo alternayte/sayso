@@ -15,6 +15,7 @@ import { Route as SigninRouteImport } from './routes/signin'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAuditRouteImport } from './routes/_app/audit'
 import { Route as AppDiagnosticsRouteImport } from './routes/_app/diagnostics'
+import { Route as AppCliAuthorizeRouteImport } from './routes/_app/cli/authorize'
 import { Route as AppEarlyReviewsIndexRouteImport } from './routes/_app/early-reviews/index'
 import { Route as AppRepositoriesIndexRouteImport } from './routes/_app/repositories/index'
 import { Route as AppReviewsIndexRouteImport } from './routes/_app/reviews/index'
@@ -33,6 +34,7 @@ import { Route as AppSettingsModelsRouteImport } from './routes/_app/settings/mo
 import { Route as AppSettingsServiceKeysRouteImport } from './routes/_app/settings/service-keys'
 import { Route as AppSettingsSkillsRouteImport } from './routes/_app/settings/skills'
 import { Route as AppSettingsStorageRouteImport } from './routes/_app/settings/storage'
+import { Route as AppSettingsTokensRouteImport } from './routes/_app/settings/tokens'
 import { Route as AppSteeringIndexRouteImport } from './routes/_app/steering/index'
 import { Route as AppUsageIndexRouteImport } from './routes/_app/usage/index'
 import { Route as AppRepositoriesOwnerNameRouteImport } from './routes/_app/repositories/$owner.$name'
@@ -65,6 +67,11 @@ const AppAuditRoute = AppAuditRouteImport.update({
 const AppDiagnosticsRoute = AppDiagnosticsRouteImport.update({
   id: '/diagnostics',
   path: '/diagnostics',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCliAuthorizeRoute = AppCliAuthorizeRouteImport.update({
+  id: '/cli/authorize',
+  path: '/cli/authorize',
   getParentRoute: () => AppRoute,
 } as any)
 const AppEarlyReviewsIndexRoute = AppEarlyReviewsIndexRouteImport.update({
@@ -157,6 +164,11 @@ const AppSettingsStorageRoute = AppSettingsStorageRouteImport.update({
   path: '/settings/storage',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSettingsTokensRoute = AppSettingsTokensRouteImport.update({
+  id: '/settings/tokens',
+  path: '/settings/tokens',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSteeringIndexRoute = AppSteeringIndexRouteImport.update({
   id: '/steering/',
   path: '/steering/',
@@ -186,6 +198,7 @@ export interface FileRoutesByFullPath {
   '/signin': typeof SigninRoute
   '/audit': typeof AppAuditRoute
   '/diagnostics': typeof AppDiagnosticsRoute
+  '/cli/authorize': typeof AppCliAuthorizeRoute
   '/rounds/$id': typeof AppRoundsIdRoute
   '/runs/$id': typeof AppRunsIdRoute
   '/settings/access': typeof AppSettingsAccessRoute
@@ -201,6 +214,7 @@ export interface FileRoutesByFullPath {
   '/settings/service-keys': typeof AppSettingsServiceKeysRoute
   '/settings/skills': typeof AppSettingsSkillsRoute
   '/settings/storage': typeof AppSettingsStorageRoute
+  '/settings/tokens': typeof AppSettingsTokensRoute
   '/early-reviews/': typeof AppEarlyReviewsIndexRoute
   '/repositories/': typeof AppRepositoriesIndexRoute
   '/reviews/': typeof AppReviewsIndexRoute
@@ -215,6 +229,7 @@ export interface FileRoutesByTo {
   '/audit': typeof AppAuditRoute
   '/diagnostics': typeof AppDiagnosticsRoute
   '/': typeof AppIndexRoute
+  '/cli/authorize': typeof AppCliAuthorizeRoute
   '/rounds/$id': typeof AppRoundsIdRoute
   '/runs/$id': typeof AppRunsIdRoute
   '/settings/access': typeof AppSettingsAccessRoute
@@ -230,6 +245,7 @@ export interface FileRoutesByTo {
   '/settings/service-keys': typeof AppSettingsServiceKeysRoute
   '/settings/skills': typeof AppSettingsSkillsRoute
   '/settings/storage': typeof AppSettingsStorageRoute
+  '/settings/tokens': typeof AppSettingsTokensRoute
   '/early-reviews': typeof AppEarlyReviewsIndexRoute
   '/repositories': typeof AppRepositoriesIndexRoute
   '/reviews': typeof AppReviewsIndexRoute
@@ -246,6 +262,7 @@ export interface FileRoutesById {
   '/_app/audit': typeof AppAuditRoute
   '/_app/diagnostics': typeof AppDiagnosticsRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/cli/authorize': typeof AppCliAuthorizeRoute
   '/_app/rounds/$id': typeof AppRoundsIdRoute
   '/_app/runs/$id': typeof AppRunsIdRoute
   '/_app/settings/access': typeof AppSettingsAccessRoute
@@ -261,6 +278,7 @@ export interface FileRoutesById {
   '/_app/settings/service-keys': typeof AppSettingsServiceKeysRoute
   '/_app/settings/skills': typeof AppSettingsSkillsRoute
   '/_app/settings/storage': typeof AppSettingsStorageRoute
+  '/_app/settings/tokens': typeof AppSettingsTokensRoute
   '/_app/early-reviews/': typeof AppEarlyReviewsIndexRoute
   '/_app/repositories/': typeof AppRepositoriesIndexRoute
   '/_app/reviews/': typeof AppReviewsIndexRoute
@@ -277,6 +295,7 @@ export interface FileRouteTypes {
     | '/signin'
     | '/audit'
     | '/diagnostics'
+    | '/cli/authorize'
     | '/rounds/$id'
     | '/runs/$id'
     | '/settings/access'
@@ -292,6 +311,7 @@ export interface FileRouteTypes {
     | '/settings/service-keys'
     | '/settings/skills'
     | '/settings/storage'
+    | '/settings/tokens'
     | '/early-reviews/'
     | '/repositories/'
     | '/reviews/'
@@ -306,6 +326,7 @@ export interface FileRouteTypes {
     | '/audit'
     | '/diagnostics'
     | '/'
+    | '/cli/authorize'
     | '/rounds/$id'
     | '/runs/$id'
     | '/settings/access'
@@ -321,6 +342,7 @@ export interface FileRouteTypes {
     | '/settings/service-keys'
     | '/settings/skills'
     | '/settings/storage'
+    | '/settings/tokens'
     | '/early-reviews'
     | '/repositories'
     | '/reviews'
@@ -336,6 +358,7 @@ export interface FileRouteTypes {
     | '/_app/audit'
     | '/_app/diagnostics'
     | '/_app/'
+    | '/_app/cli/authorize'
     | '/_app/rounds/$id'
     | '/_app/runs/$id'
     | '/_app/settings/access'
@@ -351,6 +374,7 @@ export interface FileRouteTypes {
     | '/_app/settings/service-keys'
     | '/_app/settings/skills'
     | '/_app/settings/storage'
+    | '/_app/settings/tokens'
     | '/_app/early-reviews/'
     | '/_app/repositories/'
     | '/_app/reviews/'
@@ -408,6 +432,13 @@ declare module '@tanstack/react-router' {
       path: '/diagnostics'
       fullPath: '/diagnostics'
       preLoaderRoute: typeof AppDiagnosticsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/cli/authorize': {
+      id: '/_app/cli/authorize'
+      path: '/cli/authorize'
+      fullPath: '/cli/authorize'
+      preLoaderRoute: typeof AppCliAuthorizeRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/early-reviews/': {
@@ -536,6 +567,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsStorageRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings/tokens': {
+      id: '/_app/settings/tokens'
+      path: '/settings/tokens'
+      fullPath: '/settings/tokens'
+      preLoaderRoute: typeof AppSettingsTokensRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/steering/': {
       id: '/_app/steering/'
       path: '/steering'
@@ -571,6 +609,7 @@ interface AppRouteChildren {
   AppAuditRoute: typeof AppAuditRoute
   AppDiagnosticsRoute: typeof AppDiagnosticsRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppCliAuthorizeRoute: typeof AppCliAuthorizeRoute
   AppRoundsIdRoute: typeof AppRoundsIdRoute
   AppRunsIdRoute: typeof AppRunsIdRoute
   AppSettingsAccessRoute: typeof AppSettingsAccessRoute
@@ -586,6 +625,7 @@ interface AppRouteChildren {
   AppSettingsServiceKeysRoute: typeof AppSettingsServiceKeysRoute
   AppSettingsSkillsRoute: typeof AppSettingsSkillsRoute
   AppSettingsStorageRoute: typeof AppSettingsStorageRoute
+  AppSettingsTokensRoute: typeof AppSettingsTokensRoute
   AppEarlyReviewsIndexRoute: typeof AppEarlyReviewsIndexRoute
   AppRepositoriesIndexRoute: typeof AppRepositoriesIndexRoute
   AppReviewsIndexRoute: typeof AppReviewsIndexRoute
@@ -599,6 +639,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAuditRoute: AppAuditRoute,
   AppDiagnosticsRoute: AppDiagnosticsRoute,
   AppIndexRoute: AppIndexRoute,
+  AppCliAuthorizeRoute: AppCliAuthorizeRoute,
   AppRoundsIdRoute: AppRoundsIdRoute,
   AppRunsIdRoute: AppRunsIdRoute,
   AppSettingsAccessRoute: AppSettingsAccessRoute,
@@ -614,6 +655,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsServiceKeysRoute: AppSettingsServiceKeysRoute,
   AppSettingsSkillsRoute: AppSettingsSkillsRoute,
   AppSettingsStorageRoute: AppSettingsStorageRoute,
+  AppSettingsTokensRoute: AppSettingsTokensRoute,
   AppEarlyReviewsIndexRoute: AppEarlyReviewsIndexRoute,
   AppRepositoriesIndexRoute: AppRepositoriesIndexRoute,
   AppReviewsIndexRoute: AppReviewsIndexRoute,

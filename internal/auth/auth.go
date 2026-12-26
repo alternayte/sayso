@@ -30,6 +30,7 @@ const (
 	SessionCookie = "sayso_session"
 	stateCookie   = "sayso_oauth_state"
 	setupCookie   = "sayso_setup"
+	nextCookie    = "sayso_next"
 	IdleTimeout   = 12 * time.Hour
 	MaxLifetime   = 7 * 24 * time.Hour
 	RoleRecheck   = 15 * time.Minute
@@ -111,6 +112,9 @@ func (s *Service) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, s.cookie(stateCookie, state, 10*time.Minute))
+	if next := r.URL.Query().Get("next"); localPath(next) {
+		http.SetCookie(w, s.cookie(nextCookie, next, 10*time.Minute))
+	}
 	http.Redirect(w, r, gh.AuthorizeURL(app, s.cfg.BaseURL+"/auth/github/callback", state), http.StatusFound)
 }
 
@@ -191,7 +195,12 @@ func (s *Service) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, s.cookie(SessionCookie, tok, MaxLifetime))
-	http.Redirect(w, r, "/", http.StatusFound)
+	to := "/"
+	if c, err := r.Cookie(nextCookie); err == nil && localPath(c.Value) {
+		to = c.Value
+	}
+	http.SetCookie(w, s.cookie(nextCookie, "", -1))
+	http.Redirect(w, r, to, http.StatusFound)
 }
 
 func (s *Service) ensureBootstrapGrant(ctx context.Context, login string) error {
@@ -234,6 +243,16 @@ func (s *Service) fail(w http.ResponseWriter, r *http.Request, code string, err 
 		s.log.Warn("sign-in failed", "code", code, "error", err)
 	}
 	http.Redirect(w, r, "/signin?error="+url.QueryEscape(code), http.StatusFound)
+}
+
+// localPath reports whether a sign-in may return to p: a path on this
+// host, never a link to another host.
+func localPath(p string) bool {
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "\\\r\n") {
+		return false
+	}
+	u, err := url.Parse(p)
+	return err == nil && u.Scheme == "" && u.Host == ""
 }
 
 func clientIP(r *http.Request) string {
@@ -301,6 +320,21 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			} else {
 				http.SetCookie(w, s.cookie(SessionCookie, "", -1))
 			}
+		}
+		if tok := bearerPersonalToken(r); tok != "" {
+			u, err := s.personalTokenUser(ctx, tok)
+			if err != nil {
+				s.log.Warn("personal token check failed", "error", err)
+				http.Error(w, "personal token check failed", http.StatusInternalServerError)
+				return
+			}
+			if u == nil {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"status":401,"title":"Unauthorized","detail":"the personal token is not valid, expired or was revoked: run sayso login"}`))
+				return
+			}
+			ctx = context.WithValue(WithUser(ctx, u), personalTokenKey, true)
 		}
 		if tok := bearerServiceKey(r); tok != "" {
 			k, err := s.serviceKey(ctx, tok)

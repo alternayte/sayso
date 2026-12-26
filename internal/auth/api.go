@@ -122,6 +122,7 @@ type AccessBody struct {
 func (s *Service) Register(api huma.API) {
 	s.registerManifest(api)
 	s.registerServiceKeys(api)
+	s.registerPersonalTokens(api)
 	huma.Register(api, huma.Operation{
 		OperationID: "get-me", Method: http.MethodGet, Path: "/me", Tags: []string{"auth"}, Metadata: Op(Viewer),
 	}, func(ctx context.Context, _ *struct{}) (*struct{ Body MeBody }, error) {

@@ -106,11 +106,18 @@ var required = map[string]string{
 	"revoke-service-key":          "admin",
 	"get-service-connection":      "viewer",
 	"get-service-head-result":     "viewer",
-	"create-early-review":         "maintainer",
-	"get-early-review":            "maintainer",
+	"create-early-review":         "viewer",
+	"get-early-review":            "viewer",
 	"list-early-reviews":          "viewer",
 	"cancel-early-review":         "maintainer",
-	"cancel-service-early-review": "maintainer",
+	"cancel-service-early-review": "viewer",
+	"list-personal-tokens":        "viewer",
+	"create-personal-token":       "viewer",
+	"revoke-personal-token":       "viewer",
+	"authorize-cli":               "viewer",
+	"exchange-cli-code":           "public",
+	"get-local-branch":            "viewer",
+	"get-local-pack":              "viewer",
 }
 
 // serviceOps are the operations that a service key may call (issue #38).

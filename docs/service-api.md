@@ -109,6 +109,7 @@ Sayso answers `202` with `{ "id": "...", "status": "queued" }`.
 | `pull_request` | Optional. The pull request that the patch will update. The early review starts with its ledger, including what people dismissed, and takes new IDs from its counter. |
 | `description` | Optional. The goal and the requirements of the change, at most 20,000 characters. The agent reads it as data, in place of a pull request description. The round page shows it. |
 | `answers` | Optional. Answers that contest findings of `previous_id` or of the pull request. |
+| `branch` | Optional. The branch of the patch. Without `pull_request`, Sayso uses the open pull request of this branch in the repository itself. |
 
 ### Contest a finding
 
@@ -127,7 +128,7 @@ A new request with the same `run_url`, or one that names a queued or running ear
 
 Finding IDs come from one sequence per pull request. An early review with `pull_request`, or with an earlier attempt that had one, takes its new IDs from that sequence. An early review with no pull request numbers its own findings. They get their final IDs from the sequence of the pull request when Sayso posts the early review there, and the result then shows the final IDs.
 
-Sayso refuses a request for a repository in `off` or `shadow` mode, and when the monthly budget is spent. A key with a repository list gets 403 for a request on another repository, and 404 when it reads an early review of another repository. The round budget, `max_concurrent_rounds` and the admission queue apply as for each round. Sayso stores the patch as run data, with the retention of its store.
+Sayso refuses a request for a repository in `off` or `shadow` mode, and when the monthly budget is spent. A person, with a personal token of the `sayso` CLI or a session, needs write permission on the repository on GitHub, as for `/sayso review`. Without it, the request gets 403. See [local-pass.md](local-pass.md). A key with a repository list gets 403 for a request on another repository, and 404 when it reads an early review of another repository. The round budget, `max_concurrent_rounds` and the admission queue apply as for each round. Sayso stores the patch as run data, with the retention of its store.
 
 During an early review, Sayso writes nothing to GitHub: no branch, commit, check run, comment or reaction. The early review does not change the ledger of a pull request until Sayso posts it.
 

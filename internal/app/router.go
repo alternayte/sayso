@@ -107,7 +107,7 @@ func NewFeatures(ctx context.Context, d *Deps) (*Features, error) {
 		MCP: mcpproxy.NewService(d.Pool, sec, hc, d.Log)}
 	f.Stores = &storage.Registry{Pool: d.Pool, Secret: func(ctx context.Context, id uuid.UUID) (string, error) { return sec.ValueOf(ctx, &id) }}
 	f.MCPProxy = f.MCP.NewProxy(runRedact(d))
-	f.Skills = &skills.Resolver{Settings: st, Secrets: sec}
+	f.Skills = &skills.Resolver{Settings: st, Secrets: sec, HTTP: hc}
 	f.Extensions = &skills.Extensions{Pool: d.Pool, Secrets: sec, Baked: skills.BakedExtensions()}
 	f.Reporter = &skills.Reporter{Pool: d.Pool, Secrets: sec, Settings: st, Stores: f.Stores, HTTP: hc, BaseURL: d.Config.BaseURL}
 	f.Feeds = feeds.NewService(d.Pool, sec, f.Stores, hc, d.Log, runRedact(d), d.Config.RunnerAPIURL,
@@ -187,7 +187,8 @@ func registerOperations(api huma.API, d *Deps, f *Features) {
 		svc.BaseURL = d.Config.BaseURL
 	}
 	svc.Register(v1, auth.ServiceOp(auth.Viewer))
-	svc.RegisterEarly(v1, auth.ServiceOp(auth.Maintainer), auth.Op(auth.Viewer), auth.Op(auth.Maintainer))
+	svc.RegisterEarly(v1, auth.ServiceOp(auth.Viewer), auth.Op(auth.Viewer), auth.Op(auth.Maintainer))
+	svc.RegisterLocal(v1, auth.Op(auth.Viewer))
 	(&runner.RunsAPI{Pool: d.Pool, Stores: f.Stores}).Register(v1, auth.Op(auth.Viewer))
 	setup.Register(v1, d.Pool, auth.Op(auth.Admin))
 	review.RegisterRunnerTest(v1, d.Pool, func() client.Client { return d.Temporal }, auth.Op(auth.Admin), actor)

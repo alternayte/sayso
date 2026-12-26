@@ -3,10 +3,18 @@
 package skills
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/alternayte/sayso/internal/runner"
 	"github.com/alternayte/sayso/internal/secrets"
@@ -29,6 +37,8 @@ type FileReader func(ctx context.Context, path, ref string) (data []byte, found 
 type Resolver struct {
 	Settings *settings.Store
 	Secrets  *secrets.Store
+	// HTTP reaches Skael for the local pack.
+	HTTP *http.Client
 }
 
 // Resolve returns the skill of a round: the repository's skill on the base
@@ -87,3 +97,82 @@ func (r *Resolver) AgentKey(ctx context.Context) (string, error) {
 }
 
 func nameOf(p string) string { return path.Base(path.Dir(p)) }
+
+// maxBundleBytes limits the Skael bundle that the API reads.
+const maxBundleBytes = 20 << 20
+
+// PullSkael downloads the Skael set with the agent key and returns the
+// files of the review skill by relative path and its version. A run pulls
+// the set itself; the API pulls it only for the local pack.
+func (r *Resolver) PullSkael(ctx context.Context, sk *runner.Skael) (map[string]string, string, error) {
+	key, err := r.AgentKey(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	hc := r.HTTP
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(sk.URL, "/")+"/api/sets/"+url.PathEscape(sk.Set)+"/bundle", nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	res, err := hc.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("skael: bundle of set %s: status %d", sk.Set, res.StatusCode)
+	}
+	gz, err := gzip.NewReader(io.LimitReader(res.Body, maxBundleBytes))
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = gz.Close() }()
+	root := ".agents/skills/" + sk.SkillName + "/"
+	files := map[string]string{}
+	version := ""
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		name := path.Clean(hdr.Name)
+		switch {
+		case name == ".agents/skills/manifest.json":
+			var m struct {
+				Skills []struct {
+					Name    string `json:"name"`
+					Version int    `json:"version"`
+				} `json:"skills"`
+			}
+			if err := json.NewDecoder(tr).Decode(&m); err != nil {
+				return nil, "", err
+			}
+			for _, s := range m.Skills {
+				if s.Name == sk.SkillName {
+					version = fmt.Sprint(s.Version)
+				}
+			}
+		case strings.HasPrefix(name, root):
+			b, err := io.ReadAll(tr)
+			if err != nil {
+				return nil, "", err
+			}
+			files[strings.TrimPrefix(name, root)] = string(b)
+		}
+	}
+	if _, ok := files["SKILL.md"]; !ok {
+		return nil, "", fmt.Errorf("skael: the set %s has no skill %s", sk.Set, sk.SkillName)
+	}
+	return files, version, nil
+}
